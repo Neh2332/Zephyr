@@ -58,7 +58,7 @@ def settle_on(sharp, quick, names):
 
 
 def missing_models(wanted=SOURCES):
-    return [name for name, (_, size, _) in SOURCES.items() if name in wanted and not (MODELS / name).exists() or (MODELS / name).stat().st_size != size]
+    return [name for name, (_, size, _) in SOURCES.items() if name in wanted and not ((MODELS / name).exists() and (MODELS / name).stat().st_size == size)]
 
 
 def fetch_models(progress, wanted=SOURCES):

@@ -15,9 +15,9 @@ from kit import group, says, tool
 LONGEST, MOST_OUT, PATIENCE = 3000, 4000, 120
 NEVER = re.compile(
     r"\b(?:format-volume|clear-disk|initialize-disk|remove-partition|diskpart|bcdedit|bootrec|vssadmin|wbadmin|cipher\s+/w|(?:set|add|remove)-mppreference|set-executionpolicy|netsh|new-netfirewallrule|set-netfirewallprofile|disable-\w+|invoke-expression|iex|start-bitstransfer|certutil|bitsadmin|mshta|regsvr32|rundll32|new-localuser|net\s+(?:user|localgroup)|schtasks|register-scheduledtask|new-service|sc(?:\.exe)?\s+(?:create|delete|config)|cmdkey|vaultcmd|takeown|icacls|runas|start-process\b.*\brunas|convertto-securestring|convertfrom-securestring|get-clipboard)\b"
-    r"|\bformat\s+[a-z]:|\breg(?:\.exe)?\s+(?:add|delete|import|save)\b|\bhk(?:lm|cu|cr|u):|downloadstring|downloadfile|frombase64string|net\.webclient|\.sockets|reflection\.assembly|\|\s*(?:cmd|powershell|pwsh|bash|sh)\b", re.I)
+    r"|\bformat\s+[a-z]:|\breg(?:\.exe)?\s+(?:add|delete|import|save)\b|\bhk(?:lm|cu|cr|u):|downloadstring|downloadfile|frombase64string|net\.webclient|\.sockets|reflection\.assembly|\|\s*(?:cmd|powershell|pwsh|bash|sh)\b|\bgit\s+clean\s+-\w*f|\brobocopy\b.*/(?:mir|purge)\b|::delete\(|\bclear-recyclebin\b", re.I)
 SWEEPS = re.compile(r"\b(?:remove-item|rm|del|rd|rmdir|erase|ri)\b", re.I)
-WIDE = re.compile(r"(?:[a-z]:|~|\$home|\$pwd|%userprofile%|%systemdrive%|\$env:\w+|\.\.?)?(?:[\\/](?:\.\.)?)*(?:\*(?:\.\*)?)?|.*[\\/]\*(?:\.\*)?|(?:[a-z]:)?[\\/](?:(?:windows|program files[^\\/]*|programdata)(?:[\\/].*)?|users(?:[\\/][^\\/]+)?[\\/]?)|(?:~|\$home|%userprofile%|\$env:userprofile)[\\/](?:desktop|documents|downloads|pictures|videos|music|onedrive|appdata)[\\/]?", re.I)
+WIDE = re.compile(r"(?:[a-z]:|~|\$home|\$pwd|%userprofile%|%systemdrive%|\$env:\w+|\.\.?)?(?:[\\/](?:\.\.)?)*(?:\*(?:\.\*)?)?|.*[\\/]\*(?:\.\*)?|(?:[a-z]:)?[\\/](?:(?:windows|program files[^\\/]*|programdata)(?:[\\/].*)?|users(?:[\\/][^\\/]+)?[\\/]?)|(?:~|\$home|%userprofile%|\$env:userprofile)[\\/](?:desktop|documents|downloads|pictures|videos|music|onedrive|appdata)[\\/]?|(?:[a-z]:)?[\\/]users[\\/][^\\/]+[\\/](?:desktop|documents|downloads|pictures|videos|music|onedrive[^\\/]*|appdata)[\\/]?", re.I)
 PRIVATE_NAMES = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|ANTHROPIC|CLAUDE|AWS_|AZURE_", re.I)
 SCRIPT = {
     "photoshop": re.compile(r"\b(?:File|Folder|Socket|system|eval|Function|BridgeTalk|callSystem|ExternalObject|loadLibrary|include|evalFile|executeScript|doJavaScript)\b|#include|#target|\\[xu][0-9a-f]", re.I),
@@ -51,7 +51,8 @@ def sweeps(part):
     if not SWEEPS.search(part):
         return False
     targets = [found.strip("\"',") for found in re.findall(r"\"[^\"]*\"|'[^']*'|[^\s,]+", part) if not re.match(r"[-/]\w{1,12}$", found)]
-    return any(target and not SWEEPS.fullmatch(target) and WIDE.fullmatch(target) for target in targets)
+    targets = [target for target in targets if target and not SWEEPS.fullmatch(target)]
+    return not targets or any(WIDE.fullmatch(target) for target in targets)
 
 
 def surroundings():

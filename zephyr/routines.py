@@ -239,7 +239,12 @@ def values_in(text, blanks):
                 raise ValueError(f"That routine has no blank called {name}. It has {', '.join(blanks)}")
             found[blank] = value
         return found
-    marks = sorted((found.start(), found.end(), blank) for blank in blanks if (found := re.search(rf"\b{re.escape(blank.lower())}\b(?: (?:is|as|of))?", text.lower())))
+    left, marks = text.lower(), []
+    for blank in sorted(blanks, key=len, reverse=True):
+        if found := re.search(rf"\b{re.escape(blank.lower())}\b(?: (?:is|as|of)\b)?", left):
+            marks.append((found.start(), found.end(), blank))
+            left = left[:found.start()] + "\0" * len(found[0]) + left[found.end():]
+    marks.sort()
     if marks:
         ends = [start for start, _, _ in marks[1:]] + [len(text)]
         return {blank: re.sub(r"[\s,]*(?:and)?[\s,]*$", "", text[end:stop]).strip(" ,:") for (_, end, blank), stop in zip(marks, ends)}

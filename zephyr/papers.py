@@ -6,9 +6,10 @@ from pathlib import Path
 import files
 import safe
 
-MONEY = re.compile(r"^\(?-?[$€£¥]?\s*-?\(?\d[\d ,]*(?:\.\d+)?\)?\s*%?-?$")
+MONEY = re.compile(r"^\(?-?[$€£¥]?\s*-?\(?(?:\d{1,3}(?:,\d{2,3})*,\d{3}|\d{1,3}(?: \d{3})+|\d+)(?:\.\d+)?\)?\s*%?-?$")
 TOTALS = re.compile(r"\b(?:sub ?-?total|grand total|total|sum|amount due|balance due|balance)\b", re.I)
-RISKY_START = ("=", "+", "-", "@", "\t", "\r")
+RISKY = re.compile(r"[=\t\r]|[-+@].*[(|!]", re.S)
+UNKEPT = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 FORMULA = re.compile(r"=(?:SUM|AVERAGE|MIN|MAX|COUNT|COUNTA|ROUND|IF|SUMIF|COUNTIF|AVERAGEIF|VLOOKUP|XLOOKUP|INDEX|MATCH|IFERROR|TODAY|YEAR|MONTH|DAY|ABS|LEN|LEFT|RIGHT|MID|TRIM|UPPER|LOWER|CONCAT|TEXT|AND|OR|NOT|SUMPRODUCT|MEDIAN|STDEV|RANK|LARGE|SMALL|[A-Z]{1,3}\d+|[-+*/(),.:;<>=&%$ \d]|\"[^\"]*\")+", re.I)
 
 
@@ -124,7 +125,7 @@ def text_of(path, longest=400_000):
     elif kind == "spreadsheet":
         found = "\n".join("\t".join("" if cell is None else str(cell) for cell in row) for row in table_of(path))
     elif kind == "text":
-        found = path.read_text(encoding="utf-8", errors="replace")
+        found = files.plain_text(path).replace("\r\n", "\n")
     else:
         raise ValueError(f"I can't read {path.suffix or 'that kind of'} files")
     return found[:longest]
@@ -159,8 +160,11 @@ def merge(paths, target):
 def which_pages(text, count):
     chosen = []
     for first, last in re.findall(r"(\d+)(?:\s*(?:-|to)\s*(\d+))?", text):
-        chosen += range(int(first), int(last or first) + 1)
-    if not chosen or min(chosen) < 1 or max(chosen) > count:
+        start, end = int(first), int(last or first)
+        if not (1 <= start <= count and 1 <= end <= count):
+            raise ValueError(f"It has {count} pages")
+        chosen += range(start, end + 1) if start <= end else range(start, end - 1, -1)
+    if not chosen:
         raise ValueError(f"It has {count} pages")
     return chosen
 
@@ -240,6 +244,8 @@ def table_of(path, sheet=None):
     if files.kind_of(path) == "word":
         import docx
         return [[cell.text for cell in row.cells] for table in docx.Document(str(path)).tables for row in table.rows]
+    if files.kind_of(path) != "spreadsheet":
+        raise ValueError(f"I can't read a table from {path.name}")
     import openpyxl
     book = openpyxl.load_workbook(str(path), data_only=True, read_only=True)
     try:
@@ -254,26 +260,43 @@ def cell_for(value, formulas=False):
         return value
     text = value.strip()
     number = amount(text)
-    if number is not None and not text.endswith("%") and not re.match(r"0\d", text) and len(re.sub(r"\D", "", text)) < 13:
+    if number is not None and not text.endswith("%") and not re.match(r"0\d|.*\d \d", text) and len(re.sub(r"\D", "", text)) < 13:
         return int(number) if number.is_integer() and "." not in text else number
     if formulas and text.startswith("=") and FORMULA.fullmatch(text):
         return text
-    return f"'{value}" if text.startswith(RISKY_START) else value
+    return UNKEPT.sub("", value)
+
+
+def for_csv(value):
+    value = cell_for(value.isoformat() if isinstance(value, (date, datetime)) else value)
+    return f"'{value}" if isinstance(value, str) and RISKY.match(value.lstrip(" ")) else value
+
+
+def put(cell, value, formulas=False):
+    value = cell_for(value, formulas)
+    try:
+        cell.value = value
+    except AttributeError as error:
+        raise ValueError(f"{cell.coordinate} is inside a merged cell. Use its first cell") from error
+    if isinstance(value, str) and not (formulas and FORMULA.fullmatch(value)):
+        cell.data_type = "s"
+        cell.quotePrefix = bool(RISKY.match(value))
 
 
 def write_table(rows, target, formulas=False):
     if target.suffix.lower() == ".csv":
         import csv
         with target.open("w", newline="", encoding="utf-8-sig") as out:
-            csv.writer(out).writerows([[cell_for(cell) if not isinstance(cell, (date, datetime)) else cell.isoformat() for cell in row] for row in rows])
+            csv.writer(out).writerows([[for_csv(cell) for cell in row] for row in rows])
         return len(rows)
     import openpyxl
     from openpyxl.styles import Font
     from openpyxl.utils import get_column_letter
     book = openpyxl.Workbook()
     page = book.active
-    for row in rows:
-        page.append([cell_for(cell, formulas) for cell in row])
+    for down, row in enumerate(rows, 1):
+        for across, cell in enumerate(row, 1):
+            put(page.cell(down, across), cell, formulas)
     if rows and all(amount(cell) is None for cell in rows[0] if cell not in (None, "")):
         for cell in page[1]:
             cell.font = Font(bold=True)
@@ -292,16 +315,24 @@ def sheet_change(path, changes, target):
     page, done = book.active, []
     for place, value in changes.items():
         if place.lower() == "add row":
-            page.append([cell_for(cell.strip(), True) for cell in value.split(",")])
+            down = page.max_row + any(cell.value is not None for cell in page[page.max_row])
+            for across, cell in enumerate(value.split(","), 1):
+                put(page.cell(down, across), cell.strip(), True)
         elif re.fullmatch(r"[a-z]{1,3}\d{1,7}", place, re.I):
-            page[place.upper()] = cell_for(value, True)
+            put(page[place.upper()], value, True)
         elif "!" in place and (named := place.split("!", 1))[0] in book.sheetnames:
-            book[named[0]][named[1].upper()] = cell_for(value, True)
+            put(book[named[0]][named[1].upper()], value, True)
         else:
             raise ValueError(f"{place} isn't a cell, such as B4")
         done.append(place)
     book.save(target)
     return done
+
+
+def left_behind(path):
+    import zipfile
+    with zipfile.ZipFile(path) as book:
+        return any(re.match(r"xl/(?:ctrlProps|slicers|activeX)/", name) or re.match(r"xl/drawings/[^/]+\.xml$", name) and re.search(rb"<xdr:(?:sp|cxnSp|grpSp)[ >]", book.read(name)) for name in book.namelist())
 
 
 def check_totals(rows):
@@ -351,26 +382,34 @@ def check_totals(rows):
     return problems, checked
 
 
+def reword(part, changes, done):
+    spans, text = [], ""
+    for run in [run for one in part.iter_inner_content() for run in getattr(one, "runs", [one])]:
+        spans.append((run, len(text), len(text) + len(run.text)))
+        text += run.text
+    olds = "|".join(re.escape(old) for old in sorted(changes, key=len, reverse=True))
+    for found in reversed(list(re.finditer(olds, text)) if olds else []):
+        new, done[found[0]] = changes[found[0]], done.get(found[0], 0) + 1
+        for run, start, end in spans:
+            if start < found.end() and end > found.start():
+                run.text = run.text[:max(0, found.start() - start)] + new + run.text[found.end() - start:]
+                new = ""
+
+
 def word_change(path, changes, target):
     import docx
+    from docx.oxml.ns import qn
+    from docx.text.paragraph import Paragraph
     document, done = docx.Document(str(path)), {}
-    parts = list(document.paragraphs) + [part for table in document.tables for row in table.rows for cell in row.cells for part in cell.paragraphs]
+    edges = [edge for section in document.sections for edge in (section.header, section.footer, section.first_page_header, section.first_page_footer, section.even_page_header, section.even_page_footer) if not edge.is_linked_to_previous]
+    swaps = {old: new for old, new in changes.items() if old.lower() != "add"}
+    for home in (document, *edges):
+        for item in list((home.element.body if home is document else home._element).iter(qn("w:p"))):
+            reword(Paragraph(item, home), swaps, done)
     for old, new in changes.items():
-        if old.lower() == "add":
+        if old not in swaps:
             document.add_paragraph(new)
             done[old] = 1
-            continue
-        for part in parts:
-            if old not in part.text:
-                continue
-            done[old] = done.get(old, 0) + part.text.count(old)
-            for run in part.runs:
-                run.text = run.text.replace(old, new)
-            if old in part.text:
-                whole, first = part.text.replace(old, new), part.runs[0]
-                for run in part.runs[1:]:
-                    run.text = ""
-                first.text = whole
     if missed := [old for old in changes if old not in done]:
         raise ValueError(f"\"{missed[0][:60]}\" isn't in {path.name}")
     document.save(target)

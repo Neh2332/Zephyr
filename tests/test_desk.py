@@ -182,6 +182,22 @@ def test_a_form_is_filled_from_a_row_and_never_submitted(web, people):
     assert "Nothing was submitted" in said and "Left Password for you" in said and "Still empty: Password, Comments" in said and "No box for Shoe size" in said and "swordfish" not in said
 
 
+@pytest.mark.parametrize("misses,tries,told", [(1, 2, "Filled 2 boxes"), (9, 2, "Filled 1 box from people.xlsx. Nothing was submitted. ")])
+def test_a_box_that_stayed_empty_is_tried_again_and_never_counted(web, people, monkeypatch, misses, tries, told):
+    web.pc.on_page += [Element("edit", name, "", "", (0, at * 20, 90, at * 20 + 15), None) for at, name in enumerate(("Full name", "City"))]
+    fill, asked = web.pc.perform, []
+
+    def slips(action):
+        if action["do"] == "fill" and web.pc.elements[action["id"]].name == "City":
+            asked.append(action["text"])
+            if len(asked) <= misses:
+                return
+        fill(action)
+    monkeypatch.setattr(web.pc, "perform", slips)
+    said = web.say("fill in this form from row 2 of people.xlsx")
+    assert asked == ["Paris"] * tries and told in said and ("Check City" in said) == (misses > 1)
+
+
 @pytest.mark.parametrize("which,name", [("Ann", "Ann Lee"), ("2", "Bo Diaz"), ("last", "Bo Diaz"), ("paris", "Bo Diaz")])
 def test_a_row_is_found_by_number_or_by_what_it_says(which, name):
     rows = [["Ann Lee", "Rome"], ["Bo Diaz", "Paris"]]

@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 
 import commands
 import files
@@ -12,7 +13,7 @@ PLACE = r"(?:my |the )?(?:downloads?|desktop|documents?|pictures?|videos?|music)
 TYPE = r"(?:png|jpe?g|webp|gif|bmp|tiff?|pdf|csv|xlsx|excel|spreadsheet)"
 
 group("files", rf"\b(?:files?|folders?|downloads|zip|unzip|duplicates?|recycle)\b|\b(?:find|search|rename|sort|organi[sz]e|convert|move|copy|delete|open|where(?:'s| is| are| did| do| was| were))\b[^.]*\b(?:{kit.KINDS}|documents?|docs?|invoices?|receipts?|contracts?|leases?|quotes?|statements?|reports?)\b", "tool find | WORDS; tool text | FILE (reads it); tool search | WORDS INSIDE FILES; tool open | FILE; tool rename | FILES | NEW NAME (may use {n} {name} {date}); tool sort | FOLDER | type or date; tool convert | FILES | png; tool copy | FILES | FOLDER; tool move | FILES | FOLDER; tool zip | FILES | NAME; tool delete | FILES (asks first).")
-group("papers", rf"\b(?:{files.CALLED['pdf']}|{files.CALLED['word']}|{files.CALLED['spreadsheet']}|{files.CALLED['slides']}|documents?|docs?|contracts?|leases?|invoices?|receipts?|statements?|scans?|scanned|handwrit\w+|csv|totals?|reports?|resume)\b", "tool text | FILE (reads it, scans too); tool merge | FILES | NAME; tool pages | FILE | 2-4; tool compare | FILE | FILE; tool fields | FILE; tool fillpdf | FILE | Name = Sam; Date = 4 May; tool table | FILES | NAME.xlsx; tool totals | FILE; tool edit | FILE | B4 = 5; add row = a, b (in Word: old words = new words); tool make | NAME.docx, .xlsx or .pptx | CONTENT (# heading, - bullet, blank line between slides, rows as a, b lines).")
+group("papers", rf"{files.ending_said('pdf', 'word', 'spreadsheet', 'slides', 'text')}|\b(?:{files.CALLED['pdf']}|{files.CALLED['word']}|{files.CALLED['spreadsheet']}|{files.CALLED['slides']}|documents?|docs?|contracts?|leases?|invoices?|receipts?|statements?|scans?|scanned|handwrit\w+|csv|totals?|reports?|resume)\b", "tool text | FILE (reads it, scans too); tool merge | FILES | NAME; tool pages | FILE | 2-4; tool compare | FILE | FILE; tool fields | FILE; tool fillpdf | FILE | Name = Sam; Date = 4 May; tool table | FILES | NAME.xlsx; tool totals | FILE; tool edit | FILE | B4 = 5; add row = a, b (in Word: old words = new words); tool make | NAME.docx, .xlsx or .pptx | CONTENT (# heading, - bullet, blank line between slides, rows as a, b lines).")
 
 
 def names(paths, most=3):
@@ -91,14 +92,9 @@ def move(k, what, place):
 @tool("copy", "files")
 def copy(k, what, place):
     import shutil
-    home, made = files.folder(place), []
-    for path in k.files(what, many=True):
-        k.tick()
-        target = safe.fresh(home / path.name)
-        shutil.copy2(path, target)
-        made.append(target)
-    k.keep(made)
-    return f"Copied {names(made)} to {home.name}"
+    home = files.folder(place)
+    made, skipped = k.each(k.files(what, many=True), lambda path: [Path(shutil.copy2(path, safe.fresh(home / path.name)))])
+    return f"Copied {names(made)} to {home.name}{skipped}"
 
 
 @tool("convert", "files")
@@ -106,25 +102,23 @@ def convert(k, what, kind):
     kind = kind.lower().strip(" .")
     if kind in ("excel", "spreadsheet", "xlsx", "csv"):
         return table(k, what, "csv" if kind == "csv" else "")
-    ending, made = f".{kind.replace('jpeg', 'jpg')}", []
+    ending = f".{kind.replace('jpeg', 'jpg')}"
     if ending not in files.PICTURE_KINDS:
         raise ValueError(f"I can't make {kind} files")
-    for path in k.files(what, many=True):
-        k.tick()
+
+    def change(path):
         if files.kind_of(path) == "pdf" and ending != ".pdf":
-            for place, page in enumerate(papers.pages(path), 1):
-                target = safe.beside(path, f"page {place}", ending)
-                page.save(target, files.PICTURE_KINDS[ending])
-                made.append(target)
-        elif files.kind_of(path) == "picture":
-            if path.suffix.lower() != ending:
-                made.append(files.picture(path, safe.beside(path, "", ending)))
-        else:
+            found = []
+            for place, page in enumerate(papers.pages(path, most=500), 1):
+                k.tick()
+                found.append(safe.beside(path, f"page {place}", ending))
+                page.save(found[-1], files.PICTURE_KINDS[ending])
+            return found
+        if files.kind_of(path) != "picture":
             raise ValueError(f"I can't turn {path.name} into {kind}")
-    if not made:
-        return f"Already {kind}"
-    k.keep(made)
-    return f"Made {names(made)}"
+        return [files.picture(path, safe.beside(path, "", ending))] if path.suffix.lower() != ending else []
+    made, skipped = k.each(k.files(what, many=True), change)
+    return f"Made {names(made)}{skipped}" if made else f"Already {kind}"
 
 
 @tool("zip", "files")
@@ -253,15 +247,16 @@ def totals(k, what=""):
 @tool("edit", "papers")
 def edit(k, what, changes):
     path = k.one(what)
-    target, pairs = safe.beside(path, "edited"), papers.pairs_in(changes)
+    target, pairs, lost = safe.beside(path, "edited"), papers.pairs_in(changes), ""
     if files.kind_of(path) == "word":
         done = papers.word_change(path, pairs, target)
     elif files.kind_of(path) == "spreadsheet":
         done = len(papers.sheet_change(path, pairs, target))
+        lost = " Text boxes, shapes and buttons didn't come along" if papers.left_behind(path) else ""
     else:
         raise ValueError(f"I can edit Word and Excel files, not {path.name}")
     k.keep([target])
-    return f"Made {count(done, 'change')} in {target.name}. {path.name} is as it was"
+    return f"Made {count(done, 'change')} in {target.name}. {path.name} is as it was.{lost}".rstrip(".")
 
 
 @tool("make", "papers")
@@ -310,8 +305,8 @@ CLIP = rf"(?:[^|]*?\b(?:{files.CALLED['video']}|{files.CALLED['audio']}|intervie
 PICS = rf"(?:[^|]*?\b(?:{files.CALLED['picture']})\b[^|]*?|[^|]*?\.(?:png|jpe?g|webp)|{THIS})"
 TIME = r"\d+(?::\d\d){1,2}"
 
-group("media", rf"^(?!(?:\W*(?:hey|okay|ok|zephyr|please|now|just|can you|could you)\b)*\W*(?:play|pause|resume|skip|listen to|watch|put on)\b(?!.*\b(?:and|then)\b)).*\b(?:{files.CALLED['video']}|{files.CALLED['audio']}|silences?|pauses|filler words|ums|captions?|subtitles?|transcrib\w*|transcript|tiktok|reels?|shorts|vertical|episode|interview)\b(?! (?:call|game|settings|card|driver))", "tool transcript | FILE (spoken words with times); tool footage | VIDEO | 0:10-0:40 (stills from it); tool cut | FILE | silences, fillers, 1:20-1:45, or the words said; tool keep | FILE | 0:10-0:40, 2:00-2:15; tool captions | VIDEO | on the video, or file; tool vertical | VIDEO | 1:20-1:50; tool sound | FILE (cleans and levels).")
-group("pictures", rf"\b(?:resize|shrink|crop|scale|backgrounds?|convert)\b[^.]*\b(?:{files.CALLED['picture']}|logos?|products?)\b|\b(?:{files.CALLED['picture']})\b[^.]*\b(?:resize|shrink|crop|smaller|bigger|square|wide|tall|pixels|px|backgrounds?)\b", "tool resize | FILES | 1080 wide; tool crop | FILES | square; tool cutout | FILES (removes a plain background); tool convert | FILES | png.")
+group("media", rf"^(?!(?:\W*(?:hey|okay|ok|zephyr|please|now|just|can you|could you)\b)*\W*(?:play|pause|resume|skip|listen to|watch|put on)\b(?!.*\b(?:and|then)\b)).*\b(?:{files.CALLED['video']}|{files.CALLED['audio']}|silences?|pauses|filler words|ums|captions?|subtitles?|transcrib\w*|transcript|tiktok|reels?|shorts|vertical|episode|interview|{files.ending_said('video', 'audio')})\b(?! (?:call|game|settings|card|driver))", "tool transcript | FILE (spoken words with times); tool footage | VIDEO | 0:10-0:40 (stills from it); tool cut | FILE | silences, fillers, 1:20-1:45, or the words said; tool keep | FILE | 0:10-0:40, 2:00-2:15; tool captions | VIDEO | on the video, or file; tool vertical | VIDEO | 1:20-1:50; tool sound | FILE (cleans and levels).")
+group("pictures", rf"{files.ending_said('picture')}|\b(?:resize|shrink|crop|scale|backgrounds?|convert)\b[^.]*\b(?:{files.CALLED['picture']}|logos?|products?)\b|\b(?:{files.CALLED['picture']})\b[^.]*\b(?:resize|shrink|crop|smaller|bigger|square|wide|tall|pixels|px|backgrounds?)\b", "tool resize | FILES | 1080 wide; tool crop | FILES | square; tool cutout | FILES (removes a plain background); tool convert | FILES | png.")
 
 
 def spoken_in(k, path):
@@ -450,12 +445,8 @@ def footage(k, what, which=""):
 
 
 def each_picture(k, what, change, tag, ending=""):
-    made = []
-    for path in k.files(what, "picture", many=True):
-        k.tick()
-        made.append(files.picture(path, safe.beside(path, tag, ending or path.suffix.lower().replace(".gif", ".png")), change))
-    k.keep(made)
-    return f"Made {names(made)}"
+    made, skipped = k.each(k.files(what, "picture", many=True), lambda path: [files.picture(path, safe.beside(path, tag, ending or path.suffix.lower().replace(".gif", ".png")), change)])
+    return f"Made {names(made)}{skipped}"
 
 
 @tool("resize", "pictures")

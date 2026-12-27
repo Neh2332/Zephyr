@@ -1,5 +1,6 @@
 import csv
 import hashlib
+import io
 import re
 import shutil
 import time
@@ -8,6 +9,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageOps
 
 import safe
@@ -35,6 +37,10 @@ def kind_of(path):
 
 def kind_said(text):
     return next((kind for kind, words in CALLED.items() if re.search(rf"\b(?:{words})\b", text, re.I)), "")
+
+
+def ending_said(*kinds):
+    return rf"[\w)]+\.(?:{'|'.join(sorted(end[1:] for kind in kinds for end in KINDS[kind]))})\b"
 
 
 def words_of(text):
@@ -120,7 +126,7 @@ def spell(path, now=None):
 
 
 def rename(paths, how):
-    how, pairs, taken = how.strip(), [], set()
+    how, pairs = how.strip(), []
     swap = re.fullmatch(r"(?:replace )?(.+?) (?:with|to|->) (.*)", how, re.I) if re.match(r"replace ", how, re.I) else None
     for place, path in enumerate(sorted(paths, key=lambda path: (path.stat().st_mtime, path.name.lower())), 1):
         if swap:
@@ -132,12 +138,8 @@ def rename(paths, how):
         if stem.lower().endswith(path.suffix.lower()):
             stem = stem[:-len(path.suffix)] if path.suffix else stem
         target = path.with_name(safe.named(stem) + path.suffix)
-        if target == path:
-            continue
-        if str(target).lower() in taken or target.exists() and str(target).lower() != str(path).lower():
-            target = safe.fresh(target)
-        taken.add(str(target).lower())
-        pairs.append((path, target))
+        if target != path:
+            pairs.append((path, target))
     return pairs
 
 
@@ -148,7 +150,7 @@ def move(pairs):
             safe.check(before), safe.check(after)
             after.parent.mkdir(parents=True, exist_ok=True)
             if after.exists() and str(after).lower() != str(before).lower():
-                raise ValueError(f"{after.name} already exists")
+                after = safe.fresh(after)
             shutil.move(before, after)
             done.append((before, after))
     except Exception:
@@ -181,7 +183,10 @@ def picture(path, target, change=lambda image: image):
     with Image.open(path) as opened:
         if opened.width * opened.height > 200_000_000:
             raise ValueError(f"{path.name} is too large")
-        image = change(ImageOps.exif_transpose(opened))
+        image = ImageOps.exif_transpose(opened)
+        if image.mode.startswith("I;16"):
+            image = Image.fromarray((np.asarray(image) >> 8).astype(np.uint8))
+        image = change(image.convert("RGB") if image.mode == "CMYK" else image)
         shape = PICTURE_KINDS[target.suffix.lower()]
         if shape in ("JPEG", "PDF", "BMP") and image.mode != "RGB":
             image = image.convert("RGBA")
@@ -201,9 +206,12 @@ def same_files(place, tick=lambda: None):
             for path in paths:
                 tick()
                 digest = hashlib.sha256()
-                with path.open("rb") as source:
-                    while block := source.read(1 << 20):
-                        digest.update(block)
+                try:
+                    with path.open("rb") as source:
+                        while block := source.read(1 << 20):
+                            digest.update(block)
+                except OSError:
+                    continue
                 groups.setdefault(digest.hexdigest(), []).append(path)
     return [sorted(paths, key=lambda path: path.stat().st_mtime) for paths in groups.values() if len(paths) > 1]
 
@@ -217,14 +225,25 @@ def pack(paths, target):
     return target
 
 
+def plain_text(path):
+    held = Path(path).read_bytes()
+    if held[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return held.decode("utf-16", "replace")
+    if b"\0" in held:
+        raise ValueError(f"{Path(path).name} isn't really text")
+    try:
+        return held.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return held.decode("cp1252", "replace")
+
+
 def read_rows(path):
-    with Path(path).open(newline="", encoding="utf-8-sig", errors="replace") as source:
-        text = source.read()
+    text = plain_text(path)
     try:
         shape = csv.Sniffer().sniff(text[:4000], ",;\t|")
     except csv.Error:
         shape = csv.excel
-    return [row for row in csv.reader(text.splitlines(), shape) if any(cell.strip() for cell in row)]
+    return [row for row in csv.reader(io.StringIO(text, newline=""), delimiter=shape.delimiter, skipinitialspace=shape.skipinitialspace) if any(cell.strip() for cell in row)]
 
 
 def search_inside(text, read, kind="", seconds=8, tick=lambda: None):

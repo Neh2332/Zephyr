@@ -1,6 +1,7 @@
 import os
 import re
 import time
+import traceback
 from collections import namedtuple
 from pathlib import Path
 
@@ -24,6 +25,23 @@ POINTS = re.compile(r"\b(?:selected|latest|newest|last|recent|this|these|those|i
 
 class Refused(PermissionError):
     pass
+
+
+def plainly(error, paths):
+    trail = traceback.extract_tb(error.__traceback__)
+    if isinstance(error, (Refused, shield.Blocked)) or type(error).__name__ == "Stopped" or type(error) in (ValueError, RuntimeError, PermissionError) and Path(trail[-1].filename).parent == Path(__file__).parent:
+        return error
+    name = paths[0].name if len(paths) == 1 else "one of those files" if paths else "that"
+    code = getattr(error, "winerror", None) or getattr(error, "errno", None)
+    if code in (28, 112):
+        return RuntimeError("The disk is full")
+    if code in (5, 13, 32, 33):
+        return RuntimeError(f"Windows won't let me use {name}. It may be open in another program")
+    if isinstance(error, FileNotFoundError) and code:
+        return RuntimeError(f"{name} isn't there any more")
+    if not paths:
+        return RuntimeError(f"That didn't work ({type(error).__name__})")
+    return RuntimeError(f"I can't use {name}. It may be damaged, empty, locked with a password or not what its name says")
 
 
 def group(name, when, hint):
@@ -82,7 +100,7 @@ class Kit:
     def __init__(self, pc):
         self.pc, self.offered, self.made_at, self.made = pc, set(), 0.0, []
         self.hear, self.careful, self.picture, self.why, self.read, self.teacher = None, False, None, "", False, None
-        self.mail, self.facts = "Gmail", []
+        self.mail, self.facts, self.using = "Gmail", [], []
 
     def ended(self, steps):
         return all(step.startswith("tool ") for step in steps)
@@ -144,7 +162,26 @@ class Kit:
                 self.pc.shield.blocks += 1
                 raise shield.Blocked(f"Blocked for the user's safety: they didn't ask for {path.name}. Do the rest, or say what was blocked.")
         self.offered |= set(paths)
+        self.using = list(dict.fromkeys(self.using + list(paths)))
         return paths
+
+    def each(self, paths, work):
+        made, lost = [], []
+        try:
+            for path in paths:
+                self.tick()
+                try:
+                    made += work(path)
+                except Exception as error:
+                    if len(paths) == 1 or type(error).__name__ == "Stopped":
+                        raise
+                    lost.append(path)
+        finally:
+            if made:
+                self.keep(made)
+        if lost and not made:
+            raise ValueError(f"None of those {len(lost)} files worked, such as {lost[0].name}")
+        return made, f". I had to skip {', '.join(path.name for path in lost[:3])}{f' and {len(lost) - 3} more' if len(lost) > 3 else ''}" if lost else ""
 
     def files(self, text="", kind="", many=False):
         text = " ".join(text.split()) or "this"
@@ -165,6 +202,8 @@ class Kit:
         found = list(dict.fromkeys(found))
         if not many and len(found) > 1:
             found = found[:1]
+        if kind and (odd := next((path for path in found if files.kind_of(path) != kind), None)):
+            raise ValueError(f"{odd.name} isn't a {kind.replace('pdf', 'PDF').replace('word', 'Word')} file")
         return self.allow(found, text)
 
     def group_of(self, text, kind=""):
@@ -198,15 +237,18 @@ class Kit:
         asked = any(GROUPS[name].when.search(trusted) for name in KIN.get(chosen.group, (chosen.group,)))
         if not self.pc.sure and not (asked and (not chosen.needs or chosen.needs.search(trusted))):
             self.pc.refuse(f"You didn't ask for {chosen.name}")
-        self.picture, self.read = None, False
+        self.picture, self.read, self.using = None, False, []
         count = chosen.run.__code__.co_argcount - 1
         given = [part.strip() for part in action["text"].split("|", count - 1)] if count and action["text"] else []
         try:
             return chosen.run(self, *given) or "Done"
-        except TypeError as error:
-            if "argument" in str(error):
+        except Exception as error:
+            if isinstance(error, TypeError) and not error.__traceback__.tb_next:
                 raise ValueError(f"{chosen.name} needs more to go on") from error
-            raise
+            told = plainly(error, self.using)
+            if told is error:
+                raise
+            raise told from error
 
 
 def selection(hwnd):

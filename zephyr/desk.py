@@ -85,13 +85,18 @@ def event_link(way, title, start, whole_day, minutes, place):
     return f"https://{site}/calendar/0/deeplink/compose?" + urlencode({"subject": title, "startdt": f"{start:%Y-%m-%dT%H:%M:%S}", "enddt": f"{end:%Y-%m-%dT%H:%M:%S}", "allday": str(whole_day).lower(), **({"location": place} if place else {})}, quote_via=quote)
 
 
+def minutes_in(text):
+    text = re.sub(r"\bhalf (?:an )?hour\b", "30 minutes", re.sub(r"(?<!half )\ban hour\b", "1 hour", text.lower()))
+    hours, minutes = re.search(r"(\d+(?:\.\d+)?)\s*h", text), re.search(r"(\d+)\s*(?:m|$)", text)
+    return min(1440, round((float(hours[1]) * 60 if hours else 0) + (int(minutes[1]) if minutes else 0))) or 60
+
+
 @tool("event", "mail")
 def event(k, title, when, minutes="", place=""):
     start, whole_day = moment(when)
-    length = min(1440, int(found[0])) if (found := re.search(r"\d+", minutes)) else 60
     way = k.mail if k.mail in MAILS else "Gmail"
     weigh(k, f"{title}\n{place}", MAILS[way][0])
-    go(k, event_link(way, title, start, whole_day, length or 60, place))
+    go(k, event_link(way, title, start, whole_day, minutes_in(minutes), place))
     return f"{title} on {start:%A} {start.day} {start:%B}{'' if whole_day else f' at {start:%H:%M}'} is ready to check and save"
 
 
@@ -101,7 +106,9 @@ def todos():
 
 def keep_todos(k, items):
     before = todos()
-    store.write_json(store.TODO, {"items": items[-MOST_TODOS:]})
+    spare = max(0, len(items) - MOST_TODOS)
+    old = [at for at, item in enumerate(items) if item.get("done")][:spare]
+    store.write_json(store.TODO, {"items": [item for at, item in enumerate(items) if at not in old][-MOST_TODOS:]})
     k.pc.note.sure(lambda: store.write_json(store.TODO, {"items": before}), loose=True)
 
 
@@ -318,6 +325,16 @@ def pick_row(rows, which, name):
     return near[0]
 
 
+def read_back(pc):
+    pc.elements = {pc.number(key): one for key, one in pc.scan().items()}
+    return pc.elements
+
+
+def landed(value, shown):
+    value, shown = shield.squash(value), shield.squash(shown)
+    return bool(shown) and (value in shown or shown in value)
+
+
 @tool("form", "form")
 def form(k, what, which=""):
     path = k.one(what, files.kind_said(what) or "spreadsheet")
@@ -326,8 +343,7 @@ def form(k, what, which=""):
         raise ValueError(f"{path.name} needs a first line of names and at least one row")
     row = pick_row(rows[1:], which, path.name)
     given = {str(head).strip(): routines.worded(cell) for head, cell in zip(rows[0], row) if str(head or "").strip() and cell is not None and str(cell).strip()}
-    k.pc.elements = {k.pc.number(key): one for key, one in k.pc.scan().items()}
-    boxes = {number: one for number, one in k.pc.elements.items() if one.kind in ("edit", "combobox") and one.name and not shield.ADDRESS_BAR.search(one.name) and not shield.SEARCH_BOX.search(one.name)}
+    boxes = {number: one for number, one in read_back(k.pc).items() if one.kind in ("edit", "combobox") and one.name and not shield.ADDRESS_BAR.search(one.name) and not shield.SEARCH_BOX.search(one.name)}
     if not boxes:
         raise ValueError("I can't see a form to fill in here")
     done, missed, private, used = [], [], [], set()
@@ -343,11 +359,16 @@ def form(k, what, which=""):
         used.add(number)
         k.pc.check()
         k.pc.perform({"do": "fill", "id": number, "text": value})
-        done.append((head, name, value))
+        done.append((head, number, value))
     if not done:
         raise ValueError(f"None of the columns ({', '.join(given)}) match the boxes ({', '.join(one.name[:30] for one in list(boxes.values())[:8])})")
-    now = {one.name: one.value for one in k.pc.scan().values() if one.kind in ("edit", "combobox")}
-    wrong = [head for head, name, value in done if name in now and now[name] and shield.squash(value) not in shield.squash(now[name]) and shield.squash(now[name]) not in shield.squash(value)]
+    now = read_back(k.pc)
+    if again := [(number, value) for _, number, value in done if number in now and now[number].kind == "edit" and not now[number].value]:
+        for number, value in again:
+            k.pc.check()
+            k.pc.perform({"do": "fill", "id": number, "text": value})
+        now = read_back(k.pc)
+    wrong = [head for head, number, value in done if number not in now or not landed(value, now[number].value)]
     empty = [one.name[:30] for number, one in boxes.items() if number not in used and not one.value]
     k.read = True
     notes = [f"Filled {count(len(done) - len(wrong), 'box').replace('boxs', 'boxes')} from {path.name}. Nothing was submitted"]

@@ -15,6 +15,7 @@ RATE, LONGEST = 16000, 4 * 3600
 QUIET_DB, QUIET_FOR, PAD, SHORTEST = -35, 0.6, 0.15, 0.12
 FILLERS = re.compile(r"^(?:u+m+|u+h+|u+h+m+|e+r+m*|h+m+|a+h+)$", re.I)
 SHAPES = {"square": (1, 1), "vertical": (9, 16), "portrait": (4, 5), "wide": (16, 9), "landscape": (16, 9)}
+EVEN = "crop=trunc(iw/2)*2:trunc(ih/2)*2"
 Facts = namedtuple("Facts", "seconds width height rate sound picture")
 Word = namedtuple("Word", "text start end")
 heard = {}
@@ -53,6 +54,9 @@ def facts(path):
     size, rate = re.search(r"\b(\d{2,5})x(\d{2,5})\b", video), re.search(r"([\d.]+) fps", video)
     if not length and not video:
         raise ValueError(f"I can't read {Path(path).name}")
+    if not length:
+        _, counted = run(["-i", path, "-map", "0", "-c", "copy", "-f", "null", "-"], longest=120)
+        length = (list(re.finditer(r"time=(\d+):(\d+):([\d.]+)", counted)) or [None])[-1]
     seconds = int(length[1]) * 3600 + int(length[2]) * 60 + float(length[3]) if length else 0
     if seconds > LONGEST:
         raise ValueError(f"{Path(path).name} is longer than {LONGEST // 3600} hours")
@@ -144,7 +148,7 @@ def choose(path, kept, target, tick=lambda: None, extra="", folder=None):
     test, heard_test = within([(start - frame / 2, end - frame / 2) for start, end in kept]), within(kept)
     parts = []
     if about.picture:
-        parts.append(f"[0:v:0]fps={about.rate:g},select='{test}',setpts=N/({about.rate:g}*TB){',' + extra if extra else ''},format=yuv420p[v]")
+        parts.append(f"[0:v:0]fps={about.rate:g},select='{test}',setpts=N/({about.rate:g}*TB),{extra or EVEN},format=yuv420p[v]")
     if about.sound:
         parts.append(f"[0:a:0]aresample=48000:async=1,asetnsamples=n=64:p=0,aselect='{heard_test}',asetpts=N/SR/TB[a]")
     with tempfile.TemporaryDirectory(prefix="zephyr") as spare:
@@ -237,7 +241,7 @@ def burn(path, lines, target, tick=lambda: None):
     with tempfile.TemporaryDirectory(prefix="zephyr") as spare:
         write_srt(lines, Path(spare) / "words.srt")
         look = f"Fontname=Segoe UI Semibold,Fontsize={16 if about.width >= about.height else 11},Outline=1.4,Shadow=0,MarginV={22 if about.width >= about.height else 70}"
-        return finish(["-v", "error", "-i", path, "-vf", f"subtitles=words.srt:force_style='{look}',format=yuv420p", "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-c:a", "aac", "-b:a", "192k"], target, tick, spare, about.seconds, ("picture",))
+        return finish(["-v", "error", "-i", path, "-vf", f"{EVEN},subtitles=words.srt:force_style='{look}',format=yuv420p", "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-c:a", "aac", "-b:a", "192k"], target, tick, spare, about.seconds, ("picture",))
 
 
 def clean(path, target, tick=lambda: None):

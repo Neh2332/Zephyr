@@ -110,10 +110,14 @@ def test_renaming_many_numbers_them_and_never_collides(home):
 
 def test_a_failed_move_puts_everything_back(home):
     one, two = picture(home / "Pictures/1.png"), picture(home / "Pictures/2.png")
-    taken = picture(home / "Pictures/b.png", color="blue")
-    with pytest.raises(ValueError):
-        files.move([(one, home / "Pictures/a.png"), (two, taken)])
-    assert one.exists() and two.exists() and Image.open(taken).getpixel((1, 1)) == (0, 0, 255)
+    with pytest.raises(PermissionError):
+        files.move([(one, home / "Pictures/a.png"), (two, home / "Pictures/.hidden/b.png")])
+    assert one.exists() and two.exists() and len(list((home / "Pictures").iterdir())) == 2
+
+
+def test_a_move_never_replaces_a_file(home):
+    one, taken = picture(home / "Pictures/1.png"), picture(home / "Pictures/b.png", color="blue")
+    assert files.move([(one, taken)])[0][1].name == "b (2).png" and Image.open(taken).getpixel((1, 1)) == (0, 0, 255)
 
 
 def test_sorting_a_folder_and_undoing_it(home, hands):
@@ -207,8 +211,13 @@ def test_amounts(text, value):
     assert papers.amount(text) == value
 
 
-def test_a_cell_cannot_smuggle_in_a_formula():
-    assert papers.cell_for("=HYPERLINK(\"http://x.example\",A1)", True).startswith("'") and papers.cell_for("=cmd|' /C calc'!A0", True).startswith("'")
+def test_a_cell_cannot_smuggle_in_a_formula(home):
+    import openpyxl
+    bad = ["=HYPERLINK(\"http://x.example\",A1)", "=cmd|' /C calc'!A0"]
+    papers.write_table([bad], home / "Documents/a.xlsx", True)
+    assert all(cell.data_type == "s" and cell.quotePrefix for cell in openpyxl.load_workbook(home / "Documents/a.xlsx").active[1])
+    papers.write_table([[*bad, "+SUM(1)", "@SUM(1)", "+1 416 555 1234"]], home / "Documents/a.csv")
+    assert [cell[0] for cell in files.read_rows(home / "Documents/a.csv")[0]] == ["'", "'", "'", "'", "+"]
     assert papers.cell_for("=SUM(A1:A9)", True) == "=SUM(A1:A9)" and papers.cell_for("007") == "007" and papers.cell_for("12") == 12
 
 
