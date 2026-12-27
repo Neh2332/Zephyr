@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Zephyr stops if any model other than Claude Haiku 5.5 answers
+- The first part of a longer request starts while you are still talking, and is taken back if you change your mind
+- Several simple things in one request, such as "open Notepad and open Calculator", run without Claude
 - Words and shapes in games, canvases and other bare windows are read on your PC, so Claude can click them by number
 - Pictures show only the part that matters, and a picture that has not changed is not sent again
 

@@ -37,6 +37,9 @@ HUSH = re.compile(
     r"(?:(?:stop|cancel|quit|abort|halt|end)(?: (?:stop|now|please|it|this|that|here|there|right now|right there|right away|immediately|already|for now|zephyr|everything|what you're doing|(?:the|this|that|my) " + WORK + r"(?: (?:test|game|task|thing))?))*"
     r"|stop (?:doing|playing|clicking|typing|drawing|scanning|going|trying|working|moving|testing|running|watching)(?: (?!(?:the |my |this |that )?(?:music|song|video|audio|timer|alarm|reminder|recording|notes|call|movie|podcast)\b)[\w']+){0,6}"
     r"|(?:that's |that is )?enough|never ?mind|forget (?:it|about it)|knock it off|cut it out|don't do (?:that|it|this)(?: anymore)?)(?: please| now)*", re.I)
+JOIN = re.compile(r"\s*[.,;!?]+\s+(?:(?:and then|and|then|after that)\s+)?|\s+(?:and then|and|then|after that),?\s+", re.I)
+CHANGED_MIND = re.compile(r"\b(?:no wait|wait no|actually no|no actually|no no|scratch that|never ?mind|forget (?:it|that)|on second thought|don't do (?:that|it))\b")
+CHAINED = {"volumeup", "volumedown", "volumemute", "playpause", "nexttrack", "prevtrack", "ctrl+t", "ctrl+n", "ctrl+tab", "ctrl+shift+tab", "ctrl+home", "ctrl+end", "ctrl+plus", "ctrl+minus", "f5", "f11", "alt+left", "alt+right", "win+up", "win+left", "win+right", "win+d"}
 CALMING = re.compile(r"(?:no|nope|wait|okay|ok|oh|ah|hey|zephyr|please|ugh|dude|bro|yo|\s)*", re.I)
 LISTEN_OFF = {"stop listening", "stop listening to me", "don't listen", "turn off listening", "turn listening off", "listening off", "turn off listening mode", "turn listening mode off", "listening mode off", "turn off the mic", "turn off the microphone", "go to sleep"}
 YES = r"(?:yes|yeah|yep|yup|sure|ok|okay|do it|do that|go ahead|go for it|send it|send that|press it|click it|press enter|run it|post it|delete it|submit it|confirm|absolutely|of course|definitely|sounds good|looks good|that's fine|that's right|correct)"
@@ -288,6 +291,44 @@ def web(said):
     if not found:
         return None
     return "steps", [f"open https://{found[0]}" + (f" in {browser}" if browser else "")], found[1]
+
+
+def clauses(text):
+    parts, at = [], 0
+    for join in JOIN.finditer(text):
+        rest = plain(text[join.end():])
+        said = plain(text[at:join.start()])
+        if said and said not in NOISE and ORDER.match(FILLER.sub("", rest) or rest):
+            parts.append(text[at:join.start()].strip())
+            at = join.end()
+    return [part for part in [*parts, text[at:].strip()] if part]
+
+
+def changed_mind(text):
+    said = " ".join(re.sub(r"[^\w\s']", " ", text.lower().replace("\u2019", "'")).split())
+    return bool(CHANGED_MIND.search(said) or AMENDS.search(said))
+
+
+def early(text, apps):
+    found = match(text, apps)
+    if not found or found[0] != "steps":
+        return None
+    safe = all(step.startswith(("open ", "move ", "scroll ", "key volume")) and "://" not in step for step in found[1])
+    return found[1] if safe else None
+
+
+def chain(parts, apps):
+    steps, replies = [], []
+    for place, part in enumerate(parts):
+        found = match(part, apps)
+        if not found or found[0] != "steps":
+            return None
+        web_page = any("://" in step for step in found[1])
+        if web_page and place < len(parts) - 1 or any(step.startswith("key ") and step[4:] not in CHAINED for step in found[1]):
+            return None
+        steps += found[1]
+        replies += [found[2]] if found[2] not in (*replies, "Done") else []
+    return ("steps", steps, ", ".join([reply if not place else reply[0].lower() + reply[1:] for place, reply in enumerate(replies)]) or "Done") if steps else None
 
 
 def match(text, apps):

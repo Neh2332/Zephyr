@@ -672,6 +672,7 @@ class SettingsWindow(QWidget):
         self.start_switch.clicked.connect(self.startup.emit)
         self.row(column, "Start with Windows", "Zephyr waits in the tray after you sign in." if store.launch_command() else "Available in the installed app.", self.start_switch)
         self.row(column, "Instant commands", "Undo, scroll, volume, opening an app by name and similar requests run at once and use no tokens.", self.switch("Instant commands", "instant"))
+        self.row(column, "Start while I'm talking", "In a longer request, apps open and windows move while you say the rest. Uses no tokens, and is taken back if you change your mind.", self.switch("Start while I'm talking", "flow"))
         self.update_button = self.button("Check", self.agent.update)
         self.update_button.setEnabled(updates.installed())
         self.update_words = self.row(column, "Updates", "", self.update_button)

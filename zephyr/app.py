@@ -25,6 +25,7 @@ import comtypes
 import alerts
 import calls
 import commands
+import eyes
 import history
 import intent
 import mastermind
@@ -35,6 +36,7 @@ import tone
 import updates
 import voice
 from brain import Brain, plan_used
+from flow import Flow
 from pc import PC, auto, names_in
 from bar import Bar
 from settings_window import SettingsWindow
@@ -78,7 +80,7 @@ class Agent:
         self.pc.unwatch = self.stop_watch
         self.watches, self.call, self.desktop, self.call_off, self.called_at, self.mic_for_call = [], None, None, threading.Event(), 0.0, False
         self.brain.on_call = lambda: self.call.recent() if self.call else ""
-        self.sharpening = threading.Lock()
+        self.sharpening, self.flow = threading.Lock(), None
         self.apply(settings)
 
     def apply(self, settings):
@@ -177,13 +179,15 @@ class Agent:
         connecting = asyncio.run_coroutine_threadsafe(self.brain.connect(), self.loop)
         apps = threading.Thread(target=self.pc.load_apps, daemon=True)
         apps.start()
+        threading.Thread(target=eyes.read, args=(eyes.Image.new("RGB", (64, 64)),), daemon=True).start()
         try:
             first = (voice.SPEECH, voice.DETECTOR, voice.TURN)
             if voice.missing_models(first):
                 self.show("starting", "Downloading speech")
                 voice.fetch_models(lambda share: self.show("starting", f"Downloading speech, {share:.0%}"), first)
             self.voice = voice.Voice(lambda level: self.show("level", level))
-            self.voice.talking = lambda on: self.show("talking", on)
+            self.voice.talking = self.on_talking
+            self.voice.partly = self.on_partly
             self.voice.urgent = lambda text: self.busy() and not self.call and commands.stopping(text) is not None
             self.apply(self.settings)
             apps.join(20)
@@ -507,6 +511,7 @@ class Agent:
 
     def stop_listening(self):
         self.off.set()
+        self.drop_flow()
         self.halt()
 
     def test(self):
@@ -553,6 +558,29 @@ class Agent:
         self.listening.clear()
         self.show("hearing", (False, trouble))
 
+    def on_talking(self, on):
+        self.show("talking", on)
+        if on and not self.testing and not self.call:
+            self.drop_flow()
+            if not self.busy():
+                asyncio.run_coroutine_threadsafe(self.brain.get_ready(), self.loop)
+
+    def on_partly(self, text):
+        if not (self.settings["instant"] and self.settings["flow"] and self.hearing) or self.off.is_set() or self.testing or self.call or self.question.is_set() or self.last_reply.endswith("?"):
+            return
+        with self.lining_up:
+            if self.busy() or self.waiting or commands.stopping(text) is not None or commands.changed_mind(text):
+                return
+            if not self.flow:
+                self.flow, self.job = Flow(self.pc, self.brain.hands), None
+            self.flow.hear(commands.fix_names(text, self.pc.apps))
+
+    def drop_flow(self):
+        flow, self.flow = self.flow, None
+        if flow and flow.done:
+            flow.drop()
+            self.show("say", "")
+
     def on_speech(self, text):
         other = self.voice.other if self.voice and not self.call else ""
         text = self.meant_for_me(text)
@@ -560,6 +588,13 @@ class Agent:
             return
         text, other = commands.fix_names(text, self.pc.apps), commands.fix_names(other, self.pc.apps)
         said = commands.plain(text)
+        flow = self.flow
+        if flow and flow.done and not self.busy() and not self.question.is_set() and flow.agrees(text):
+            self.flow = None
+            with self.lining_up:
+                self.begin(text, True, other, flow=flow)
+            return
+        self.drop_flow()
         if said in commands.LISTEN_OFF:
             self.stop_listening()
         elif self.busy() and (rest := commands.stopping(text)) is not None and (said in commands.STOP or not (self.question.is_set() and commands.verdict(text))):
@@ -645,6 +680,7 @@ class Agent:
             if self.to_partner(commands.called(text) or text):
                 return
         with self.lining_up:
+            self.drop_flow()
             if self.busy() and self.job and commands.correcting(text):
                 self.redirect(text)
                 return
@@ -679,9 +715,9 @@ class Agent:
             job.quiet = False
             self.show("heard", "" if job.voiced else job.text)
 
-    def begin(self, text, spoken=False, other="", earlier=None, undo="", voiced=False):
-        quiet = spoken and not self.last_reply.endswith("?") and commands.meant(text) == "maybe"
-        self.job = SimpleNamespace(text=text, quiet=quiet, voiced=spoken or voiced, replaced=False, earlier=earlier, undo=undo, entry="", tone=self.voice.tone if spoken and self.voice else None, notes=[], story=[*(earlier.story if earlier else []), text])
+    def begin(self, text, spoken=False, other="", earlier=None, undo="", voiced=False, flow=None):
+        quiet = spoken and not flow and not self.last_reply.endswith("?") and commands.meant(text) == "maybe"
+        self.job = SimpleNamespace(text=text, quiet=quiet, voiced=spoken or voiced, replaced=False, earlier=earlier, undo=undo, flow=flow, entry="", tone=self.voice.tone if spoken and self.voice else None, notes=[], story=[*(earlier.story if earlier else []), text])
         if not quiet:
             self.show("heard", "" if self.job.voiced else text)
         self.task = asyncio.run_coroutine_threadsafe(self.work(text, self.task, spoken, other, self.job), self.loop)
@@ -722,6 +758,7 @@ class Agent:
 
     def halt(self, words="Stopping"):
         self.waiting.clear()
+        self.drop_flow()
         if self.busy():
             self.pc.stop.set()
             self.answer("")

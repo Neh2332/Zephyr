@@ -38,6 +38,7 @@ DEFAULTS = {
     "silence": "Normal",
     "tidy_speech": True,
     "instant": True,
+    "flow": True,
     "screenshots": "When needed",
     "chime": True,
     "hearing": "Best",

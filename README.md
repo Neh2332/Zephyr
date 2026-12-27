@@ -27,12 +27,14 @@ Tap **Right Ctrl** and talk. An orange pointer opens apps, clicks and types whil
 - **Finishes the job.** Ask it to fill in a long form and it keeps going to the last field.
 - **Hears you properly.** Two speech models listen together, and Claude uses the context to fix a misheard word.
 - **Knows when you mean it.** It tells a request from talk with other people, on your PC and without tokens. Start with "Zephyr" when you want to be sure.
+- **Starts before you finish.** Say "open Notepad and then write a list" and Notepad opens while you are still talking. Only small things that can be taken back start early, and "no wait" takes them back.
 - **Stays out of the way.** While you talk you see a small sound wave, never your words. The box opens when Zephyr is working or has something to say.
 - **Takes corrections.** Say "no, the other one" while it works and it changes course.
 - **Can take things back.** Say "undo what you just did", or use the History page.
 - **Guards against tricks.** Pages can hide orders for an AI. A guard on your PC checks every step against what you asked and blocks many of these tricks, but not all. See [the guard](#the-guard).
 - **Asks before it matters.** Sending, deleting and buying wait for your yes, spoken or clicked.
-- **Uses few tokens.** Many everyday requests never reach Claude.
+- **Reads pictures itself.** In games, drawings and other windows with no list of buttons, it finds words and shapes on your PC.
+- **Uses few tokens.** Many everyday requests never reach Claude, and pictures show only the part that matters.
 
 ## Get started
 
@@ -189,7 +191,7 @@ flowchart LR
     E -->|What changed| D
 ```
 
-Claude is called only after you stop talking. Each step runs as soon as Claude has written it, and Claude then sees only what changed on screen.
+Apps named early in a longer request open while you talk. Claude is called only after you stop. Each step runs as soon as Claude has written it, and Claude then sees only what changed on screen.
 
 <details>
 <summary><b>Project layout</b></summary>
@@ -203,6 +205,8 @@ zephyr/               the app
   intent.py           tells requests from talk with other people
   tone.py             notes how a voice sounds, as numbers
   shield.py           the guard: decides if a step is safe to run
+  flow.py             starts the first part while you are still talking
+  eyes.py             finds words and shapes in a picture
   pc.py               reads the screen, clicks, types, checks risky actions
   alongside.py        reads the words a typing test shows
   sharing.py          lets you keep typing while Zephyr types

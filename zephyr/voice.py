@@ -29,6 +29,7 @@ HANGING = re.compile(r"\b(?:and|then|to|the|a|an|my|your|of|at|with|from|into|or
 AWAKE_TONE, AWAKE_LEVEL = 20, 0.001
 RATE, NO_SPEECH, LONGEST, HEAD_START, LEAD_IN = 16000, 6, 60, 0.25, 20
 SURE = 4
+PARTLY, PARTLY_UNTIL, HURRIED = 0.4, 20, 0.35
 FILLER = re.compile(r"(?:^|(?<=\s))(?:u+m+|u+h+|u+h+m+|e+r+m*|h+m+)[,.]*(?:\s+|$)", re.I)
 
 
@@ -134,6 +135,7 @@ class Voice:
     urgent = staticmethod(lambda _: False)
 
     talking = staticmethod(lambda _: None)
+    partly, behind = None, False
 
     def __init__(self, level=lambda _: None):
         self.level = level
@@ -190,6 +192,13 @@ class Voice:
             self.thinker.submit(self.read_closely, audio) if self.sharp else None,
             self.judge.submit(self.finished_talking, audio) if self.turn else None,
         )
+
+    def read_partly(self, audio):
+        began = time.monotonic()
+        text = self.transcribe(audio)
+        self.behind = time.monotonic() - began > HURRIED
+        if text and self.partly:
+            self.partly(self.clean(text))
 
     def enough(self, reading, quiet, longest):
         quick, sharp, turn = reading or (None, None, None)
@@ -270,6 +279,7 @@ class Voice:
         detector, changed, level = detector or self.detector, changed or self.changed, level or self.level
         detector.stream_reset()
         chunks, spoke, quiet, total, early, voiced = [], False, 0.0, 0.0, None, 0
+        part, parted = None, 0.0
         while not cancelled.is_set() and total < longest and not (forever and changed.is_set()):
             chunk = next_chunk()
             chunks.append(chunk)
@@ -284,6 +294,8 @@ class Voice:
                     quiet += 512 / RATE
             if mine and spoke and quiet >= HEAD_START and not early:
                 early = self.start_reading(np.concatenate(chunks))
+            if mine and self.partly and not self.behind and voiced >= SURE and quiet < 0.1 and parted + PARTLY <= total < PARTLY_UNTIL and (not part or part.done()):
+                part, parted = self.writer.submit(self.read_partly, np.concatenate(chunks)), total
             if spoke and (self.enough(early, quiet, self.silence) if mine else quiet >= silence):
                 break
             if forever and not spoke:

@@ -15,7 +15,7 @@ HERE = Path(__file__).parent
 SOURCE = HERE / "zephyr"
 sys.path.insert(0, str(SOURCE))
 OUT, APP = HERE / "build", Path(os.environ["LOCALAPPDATA"]) / "Programs/Zephyr"
-CODE = ("alerts", "alongside", "app", "bar", "brain", "calls", "commands", "eyes", "flight", "glass", "history", "intent", "mastermind", "mem", "memory", "monitors", "motion", "pc", "pictures", "reflex", "settings_window", "sharing", "shield", "store", "tone", "ui", "updates", "voice")
+CODE = ("alerts", "alongside", "app", "bar", "brain", "calls", "commands", "eyes", "flight", "flow", "glass", "history", "intent", "mastermind", "mem", "memory", "monitors", "motion", "pc", "pictures", "reflex", "settings_window", "sharing", "shield", "store", "tone", "ui", "updates", "voice")
 UNUSED = ("tkinter", "matplotlib", "pytest", "PIL.ImageQt", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtNetwork")
 STANDARD = (
     "base64", "calendar", "collections", "concurrent", "csv", "dataclasses", "datetime", "decimal", "difflib", "email", "enum", "fractions", "functools", "getpass", "glob", "gzip", "hashlib", "heapq", "html", "http",
@@ -82,7 +82,7 @@ def compile_app():
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--windowed", "--name", "Zephyr", "--icon", str(OUT / "zephyr.ico"),
         "--distpath", str(OUT / "dist"), "--workpath", str(OUT / "work"), "--specpath", str(OUT), "--log-level", "WARN",
         "--collect-all", "transcribe_cpp", "--collect-all", "transcribe_cpp_native", "--copy-metadata", "transcribe-cpp", "--copy-metadata", "transcribe-cpp-native",
-        "--collect-data", "claude_agent_sdk", "--collect-all", "uiautomation", "--collect-submodules", "comtypes",
+        "--collect-data", "claude_agent_sdk", "--collect-all", "uiautomation", "--collect-submodules", "comtypes", "--collect-all", "winrt",
     ]
     for name in STANDARD:
         command += ["--collect-submodules" if importlib.util.find_spec(name).submodule_search_locations else "--hidden-import", name]

@@ -180,6 +180,7 @@ class Brain:
         self.learned, self.calls, self.last_said, self.kept = store.read_json(store.LEARNED), [], ("", 0.0), "5m"
         self.hands = ThreadPoolExecutor(1, initializer=comtypes.CoInitialize)
         self.on_call, self.hinted = lambda: "", False
+        self.ahead, self.already = [], ""
         self.history = past or history.History(saved=False)
         self.folder = Path(folder or tempfile.gettempdir()) / "zephyr"
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -294,12 +295,20 @@ class Brain:
         except Exception:
             self.spare = None
 
+    def choose_kept(self):
+        gap = time.monotonic() - self.used_at if self.used_at else 0
+        self.kept = "1h" if KEPT["5m"] < gap < 3600 else "5m"
+
+    async def get_ready(self):
+        if self.client and not self.spare and self.worn():
+            self.choose_kept()
+            self.warm()
+
     async def connect(self):
         if self.warming and not self.warming.done():
             await self.warming
         old, self.client = self.client, None
-        gap = time.monotonic() - self.used_at if self.used_at else 0
-        self.kept = "1h" if KEPT["5m"] < gap < 3600 else "5m"
+        self.choose_kept()
         fresh, self.spare = self.spare, None
         if fresh and (fresh.written_for, fresh.kept) != (self.instructions, self.kept):
             await self.drop(fresh)
@@ -357,7 +366,7 @@ class Brain:
             recipe = self.recipe(said)
             if not found and recipe:
                 found = "learned", recipe["steps"], recipe["say"]
-            found = self.favored(said, found)
+            found = self.favored(said, found) or commands.chain(commands.clauses(request), self.pc.apps)
         if not found:
             return ""
         kind, value, reply = found
@@ -540,7 +549,7 @@ class Brain:
             self.pc.mem.worked(request, steps)
 
     def learn(self, request):
-        said, steps = commands.plain(request), self.calls[0] if len(self.calls) == 1 else []
+        said, steps = commands.plain(request), [*self.ahead, *self.calls[0]] if len(self.calls) == 1 else []
         verbs = [step.split()[0].lower() for step in steps if step.strip()]
         if self.finished and self.use_instant and verbs[:1] == ["open"] and set(verbs) <= REPEATABLE and not PASSING.search(said):
             self.learned[said] = {"steps": steps, "say": self.finished}
@@ -553,15 +562,17 @@ class Brain:
             self.blocked = ""
         self.pc.stop.clear()
         self.trips, self.finished = 0, ""
-        earlier, unsure = getattr(job, "earlier", None), getattr(job, "quiet", False)
-        await self.on_pc(self.pc.begin, bool(earlier), unsure)
-        self.pc.shield.begin(" ".join([*(earlier.story if earlier else []), request, other]), self.pc.place(self.pc.hwnd))
+        earlier, unsure, flow = getattr(job, "earlier", None), getattr(job, "quiet", False), getattr(job, "flow", None)
+        await self.on_pc(self.pc.begin, bool(earlier or flow), unsure)
+        if flow:
+            self.pc.journal[:0] = flow.notes
+        self.pc.shield.begin(" ".join([*(earlier.story if earlier else []), request, other]), flow and flow.place or self.pc.place(self.pc.hwnd))
         chosen = self.history.find(getattr(job, "undo", "")) or self.to_undo(request)
         if chosen:
             return await self.undo(chosen)
         state, result = "failed", ""
         try:
-            result = await self.answer(request, other, earlier)
+            result = await self.carry_on(request, other, flow.worked()) if flow and flow.worked() else await self.answer(request, other, earlier)
             state = "stopped" if self.pc.stop.is_set() else "done"
         finally:
             if commands.plain(result) != "ignore":
@@ -619,7 +630,33 @@ class Brain:
         quick = await self.instant(request) or (await self.instant(other) if other and self.plainly(other) else "")
         return quick or await self.think(request, other)
 
-    async def think(self, request, other="", telling=""):
+    async def carry_on(self, request, other, done):
+        started, rest = time.monotonic(), commands.clauses(request)[len(done):]
+        steps, recipe = [step for part in done for step in part.steps], self.recipe(commands.plain(request))
+        left, reply, sure = None, "", True
+        if not rest or commands.chain(rest, self.pc.apps):
+            whole = commands.chain([part.said for part in done] + rest, self.pc.apps)
+            left, reply = whole[1][len(steps):], whole[2]
+        elif recipe and recipe["steps"][:len(steps)] == steps:
+            left, reply, sure = recipe["steps"][len(steps):], recipe["say"], False
+        if left is not None:
+            try:
+                failed = await self.on_pc(self.pc.quick, left, sure)
+            except Stopped:
+                return "Stopped."
+            if not failed:
+                self.show("spent", {"input": 0, "cached": 0, "output": 0, "requests": 0, "seconds": time.monotonic() - started})
+                self.recent = [*self.recent, (request[:160], reply)][-REMEMBERED:]
+                self.untold.append(f"{request[:80]} ({reply})")
+                return reply
+            self.unlearn(commands.plain(request))
+        self.ahead, self.already = steps, f"Already done for this: {'; '.join(steps)}. Do only the rest."
+        try:
+            return await self.think(request, other, rest=", then ".join(rest))
+        finally:
+            self.ahead, self.already = [], ""
+
+    async def think(self, request, other="", telling="", rest=""):
         started, renewed = time.monotonic(), self.worn()
         if renewed:
             await self.connect()
@@ -628,7 +665,7 @@ class Brain:
         self.pc.only_watching = not telling and bool(commands.TELL_ME.fullmatch(commands.plain(request)))
         self.calls, self.pc.early = [], None
         try:
-            screen = await self.on_pc(self.first_look, request, bool(telling))
+            screen = await self.on_pc(self.first_look, rest or request, bool(telling))
         except Stopped:
             return "Stopped."
         await self.client.query(self.message(request, screen, renewed, other, telling))
@@ -678,6 +715,8 @@ class Brain:
         now, today = datetime.now(), f"{datetime.now():%a %d %b %Y}"
         aside = [f"It is {now:%H:%M}." if self.told_day == today and not renewed else f"It is {today} {now:%H:%M}."]
         self.told_day = today
+        if self.already:
+            aside.append(self.already)
         facts = self.pc.memory.matching(request) if self.pc.memory else []
         if self.pc.mem and (known := self.pc.mem.recall(request, facts, renewed)):
             aside.append(known)
