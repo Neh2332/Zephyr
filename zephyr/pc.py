@@ -1640,7 +1640,8 @@ class PC:
         self.follow()
 
     def trace(self, points, slow, move):
-        length = sum(math.dist(one, other) for one, other in zip(points, points[1:]))
+        lengths = [math.dist(one, other) or 1 for one, other in zip(points, points[1:])]
+        length, corners = sum(lengths), [(sum(lengths[:at]), points[at]) for at in range(1, len(lengths))]
         seconds = max(0.18, self.tempo * (0.2 + 0.25 * min(4, length / 1600))) * (5 if slow else 1)
         if len(points) == 2:
             self.show("cursor", (points[1], seconds, True))
@@ -1648,6 +1649,8 @@ class PC:
         while part < 1:
             self.pause(0.012)
             part = min(1, (time.monotonic() - began) / seconds)
+            while corners and part * part * (3 - 2 * part) * length > corners[0][0]:
+                move(tuple(round(v) for v in corners.pop(0)[1]))
             spot = tuple(round(v) for v in curve(points, part))
             if len(points) > 2:
                 self.show("cursor", (spot, 0.012, True))

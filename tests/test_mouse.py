@@ -1,4 +1,5 @@
 import math
+import time
 from contextlib import nullcontext
 
 import comtypes
@@ -49,6 +50,13 @@ def test_a_curve_goes_through_every_point_and_ends_exactly(hands):
     assert hands.sent[1][0] == 0x201 and hands.sent[-1] == (0x202, 0, (500, 300))
     assert all(min(math.dist(spot, point) for spot in spots) < 25 for point in ((100, 100), (200, 300), (400, 100), (500, 300)))
     assert spots[-1] == (500, 300) and any(kind == "cursor" for kind, _ in hands.shown)
+
+
+def test_a_busy_pc_never_makes_a_drag_skip_a_corner(hands, monkeypatch):
+    monkeypatch.setattr(hands, "pause", lambda _: time.sleep(0.12))
+    hands.do_drag(parse_step("drag 100,100 200,300 400,100 500,300"))
+    spots = [spot for message, _, spot in hands.sent if message == 0x200]
+    assert [spots.index(point) for point in ((200, 300), (400, 100), (500, 300))] == sorted(spots.index(point) for point in ((200, 300), (400, 100), (500, 300)))
 
 
 def test_keys_held_in_a_drag_are_always_let_go(hands, monkeypatch):
