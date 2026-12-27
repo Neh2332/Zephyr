@@ -230,6 +230,16 @@ class Voice:
         found = self.thinker.submit(self.read_closely, audio).result() if closely and self.sharp else ""
         return found or self.writer.submit(self.transcribe, audio, False).result()
 
+    def timed(self, audio):
+        def read(session, **ways):
+            return [(word.text, word.t0_ms / 1000, word.t1_ms / 1000) for word in session.run(audio, timestamps="word", **ways).words]
+        try:
+            if session := self.sharp:
+                return self.thinker.submit(read, session, language="en").result()
+        except transcribe_cpp.TranscribeError:
+            pass
+        return self.writer.submit(read, self.words).result()
+
     def follow(self, desktop, off, said, level):
         detector, never = self.quiet_model.vad_session(), threading.Event()
         while not off.is_set():

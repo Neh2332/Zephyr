@@ -13,7 +13,7 @@ Group = namedtuple("Group", "name when hint")
 Said = namedtuple("Said", "shape step")
 TOOLS, GROUPS, SPOKEN = {}, {}, []
 NEAR, LONGEST_TEXT = 900, 12000
-KIN = {"files": ("files", "papers"), "papers": ("papers", "files")}
+KIN = {"files": ("files", "papers"), "papers": ("papers", "files"), "pictures": ("pictures", "files", "media"), "media": ("media", "files")}
 KINDS = "|".join(files.CALLED.values())
 A_FILE = rf"(?:[^|]*?\b(?:{KINDS}|files?|documents?|docs?|folder|contract|lease|invoices?|resume|report|essay|statement)\b[^|]*?|[^|]*?\.[a-z0-9]{{3,4}})"
 MANY = re.compile(rf"\b(?:all|every|each|these|those)\b|\b(?:{'|'.join(part for part in KINDS.split('|'))}|files|documents)\s+(?:in|on|from)\b", re.I)
@@ -81,7 +81,7 @@ def hint(request):
 class Kit:
     def __init__(self, pc):
         self.pc, self.offered, self.made_at, self.made = pc, set(), 0.0, []
-        self.hear, self.aside, self.careful, self.picture, self.why, self.read = None, None, False, None, "", False
+        self.hear, self.aside, self.careful, self.picture, self.why, self.read, self.language = None, None, False, None, "", False, "en"
 
     def ended(self, steps):
         return all(step.startswith("tool ") for step in steps)
@@ -125,7 +125,16 @@ class Kit:
             return True
         said = set(files.words_of(self.pc.shield.trusted))
         named = {word for word in files.words_of(path.stem) if word not in files.SMALL and len(word) > 1}
-        return bool(named & said) or not named or any(len(word) > 3 and any(word in other or other in word for other in said if len(other) > 3) for word in named)
+        return bool(named & said) or not named or any(len(word) > 3 and any(word in other or other in word for other in said if len(other) > 3) for word in named) or self.newest(path)
+
+    def newest(self, path):
+        kind = files.kind_of(path)
+        if not kind or files.kind_said(self.pc.shield.trusted) != kind:
+            return False
+        try:
+            return files.one(f"latest {kind}", kind) == path
+        except ValueError:
+            return False
 
     def allow(self, paths, text):
         for path in paths:

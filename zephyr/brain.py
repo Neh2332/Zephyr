@@ -515,9 +515,12 @@ class Brain:
         return "".join(words).strip(), context
 
     async def summarize(self, transcript):
-        client = await self.open_client(self.talker(NOTES))
+        return await self.aside(NOTES, f"The transcript:\n\n{transcript}")
+
+    async def aside(self, prompt, text):
+        client = await self.open_client(self.talker(prompt))
         try:
-            return (await self.converse(client, f"The transcript:\n\n{transcript}"))[0]
+            return (await self.converse(client, text))[0]
         finally:
             await self.drop(client)
 

@@ -82,6 +82,8 @@ class Agent:
         self.watches, self.call, self.desktop, self.call_off, self.called_at, self.mic_for_call = [], None, None, threading.Event(), 0.0, False
         self.brain.on_call = lambda: self.call.recent() if self.call else ""
         self.sharpening, self.flow = threading.Lock(), None
+        self.pc.kit.hear = lambda sound: self.voice.timed(sound) if self.voice else []
+        self.pc.kit.aside = lambda prompt, text: asyncio.run_coroutine_threadsafe(self.brain.aside(prompt, text), self.loop).result(90)
         self.apply(settings)
 
     def apply(self, settings):
