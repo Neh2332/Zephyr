@@ -9,6 +9,7 @@
 - Pictures show only the part that matters, and a picture that has not changed is not sent again
 - You can talk a question over in your own words, instead of only picking one of its choices
 - Say where Zephyr's box should go, such as the middle of the screen, and watch the pointer carry it there
+- "Okay send" sends. Zephyr presses enter, checks that the message left, and clicks Send if it didn't
 
 ## 1.0.0
 

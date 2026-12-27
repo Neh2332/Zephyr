@@ -42,8 +42,9 @@ CHANGED_MIND = re.compile(r"\b(?:no wait|wait no|actually no|no actually|no no|s
 CHAINED = {"volumeup", "volumedown", "volumemute", "playpause", "nexttrack", "prevtrack", "ctrl+t", "ctrl+n", "ctrl+tab", "ctrl+shift+tab", "ctrl+home", "ctrl+end", "ctrl+plus", "ctrl+minus", "f5", "f11", "alt+left", "alt+right", "win+up", "win+left", "win+right", "win+d"}
 CALMING = re.compile(r"(?:no|nope|wait|okay|ok|oh|ah|hey|zephyr|please|ugh|dude|bro|yo|\s)*", re.I)
 LISTEN_OFF = {"stop listening", "stop listening to me", "don't listen", "turn off listening", "turn listening off", "listening off", "turn off listening mode", "turn listening mode off", "listening mode off", "turn off the mic", "turn off the microphone", "go to sleep"}
-YES = r"(?:yes|yeah|yep|yup|sure|ok|okay|do it|do that|go ahead|go for it|send it|send that|press it|click it|press enter|run it|post it|delete it|submit it|confirm|absolutely|of course|definitely|sounds good|looks good|that's fine|that's right|correct)"
-NO = r"(?:no|nope|nah|don't|do not|dont|cancel|stop|never mind|not yet|don't do it|don't do that|don't send it|don't press it|do not do it|cancel it|cancel that|no way|wait)"
+YES = r"(?:yes|yeah|yep|yup|sure|ok|okay|do it|do that|go ahead|go for it|send (?:it|that|this|now|the message|the email|the prompt)|send|submit|press it|click it|press enter|run it|post it|delete it|submit it|confirm|absolutely|of course|definitely|sounds good|looks good|that's fine|that's right|correct)"
+NO = r"(?:no|nope|nah|don't|do not|dont|cancel|stop|never mind|not yet|don't do it|don't do that|don't send(?: it| that| this)?|don't press it|do not do it|cancel it|cancel that|no way|wait)"
+SEND = re.compile(r"(?:(?:yes|yeah|yep|alright|all right|right|cool|perfect|great|good|(?:that|it|this) looks good|looks good|that's (?:good|fine|it)|and|then|go ahead and|go ahead|you can|hit|press|click|tap|zephyr|ok|okay|now|just|please) )*(?:send|submit)(?: (?:it|that|this|(?:the |my |that |this )?(?:message|prompt|email|reply|text|button)))?(?: off)?(?: now)?(?: please)?")
 NOT_IT = re.compile(r"\b(?:no|not|nope|nah|neither|none|don't|dont|instead|isn't|rather)\b")
 ANSWER = re.compile(rf"(?:(?:uh|um|well|oh|i said|say|click|press|hit|choose|pick|and|please|zephyr|hey) )*(?:(?P<yes>{YES}(?: (?:{YES}|please|thanks|thank you|now|zephyr|and|then))*)|(?P<no>{NO}(?: (?:{NO}|please|thanks|thank you|zephyr))*))")
 TASK = r"(?:did|do|just did|were doing|have done|changed|opened)"
@@ -341,7 +342,7 @@ def chain(parts, apps):
         if not found or found[0] != "steps":
             return None
         web_page = any("://" in step for step in found[1])
-        if web_page and place < len(parts) - 1 or any(step.startswith("key ") and step[4:] not in CHAINED for step in found[1]):
+        if "send" in found[1] or web_page and place < len(parts) - 1 or any(step.startswith("key ") and step[4:] not in CHAINED for step in found[1]):
             return None
         steps += found[1]
         replies += [found[2]] if found[2] not in (*replies, "Done") else []
@@ -359,6 +360,8 @@ def match(text, apps):
     spot = TO_SPOT.fullmatch(said)
     if spot and spot["what"] in ME and (where := spot_of(spot["spot"])):
         return "place", where, "Moved"
+    if SEND.fullmatch(said):
+        return "steps", ["send"], "Sent"
     if CALL_ON.fullmatch(said):
         return "call", True, "Call mode is on"
     if CALL_OFF.fullmatch(said):

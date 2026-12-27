@@ -50,8 +50,13 @@ UNDOABLE_KEYS = UNDOABLE | {"winword.exe", "excel.exe", "powerpnt.exe", "onenote
 AGENTS = re.compile(r"\b(continue|proceed|start|implement)\b", re.I)
 OPENS_A_BOX = re.compile(r"(?:reply|reply all|reply to .+|comment|share|send feedback|format|run (?:and debug|menu))\W*", re.I)
 ROWS = {"row", "treeitem", "item", "text", "document"}
+EDITORS = {"code.exe", "cursor.exe", "windsurf.exe"}
+SENDS = re.compile(r"(?:send|submit|post)(?: (?:message|prompt|reply|now|comment|chat|it|email|text|dm|a message))?(?: (?:ctrl|enter|return|alt)\b.*)?")
+SEARCHES = re.compile(r"\b(?:search|find|filter|look up|address|url|password|subject)\b", re.I)
+WRITES = re.compile(r"\b(?:message|chat|reply|write|type|ask|prompt|compose|comment|body)\b", re.I)
+MAILS = re.compile(r"\b(?:gmail|outlook|proton ?mail|yahoo mail|mail|compose|inbox)\b", re.I)
 TERMINALS = {"cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "openconsole.exe", "conhost.exe", "tabby.exe", "wezterm-gui.exe", "mintty.exe"}
-TOUCHING = {"typealong", "type", "fill", "picture", "drag", "chase", "echo"}
+TOUCHING = {"send", "typealong", "type", "fill", "picture", "drag", "chase", "echo"}
 LONGEST_READ = 6000
 EDITS = re.compile(r"\b(delete|remove|erase|format|replace)\b", re.I)
 PAINT = "mspaint.exe"
@@ -236,6 +241,8 @@ def parse_step(step):
     words = re.sub(r"(\d)\s*,\s*(-?\d)", r"\1,\2", rest).split() if verb != "fill" else rest.split(None, 1)
     if verb in ("open", "focus", "key", "typealong") and rest:
         return {"do": verb, "text": rest}
+    if verb == "send" and not rest:
+        return {"do": "send"}
     if verb == "click" and words:
         extra = {w.lower() for w in words[1:]}
         return {"do": "click", **parse_spot(words[0]), "button": next((b for b in ("right", "middle") if b in extra), "left"), "count": 2 if "double" in extra else 1}
@@ -287,6 +294,14 @@ def parse_step(step):
 
 def useful_words(text):
     return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 2 or w.isdigit()} - SMALL_WORDS
+
+
+def flat(text):
+    return " ".join(str(text or "").split())
+
+
+def gap(one, other):
+    return max(one[0] - other[2], other[0] - one[2], one[1] - other[3], other[1] - one[3], 0)
 
 
 def inside(inner, outer):
@@ -370,7 +385,7 @@ class PC:
         self.apps, self.tempo, self.shot, self.pointer = {}, 1.0, SHOT, None
         self.wanted, self.shapes, self.moved, self.sure = set(), [], False, False
         self.began_at, self.used_at, self.sent_at, self.held, self.stepped_from, self.step_at, self.whole = 0.0, 0.0, 0.0, False, 0, 0.0, False
-        self.tool, self.early, self.typed, self.agreed, self.only_watching = "", None, {}, set(), False
+        self.tool, self.early, self.typed, self.agreed, self.only_watching, self.wrote = "", None, {}, set(), False, (0, "", 0.0)
         self.alerts, self.memory, self.mem, self.watch, self.unwatch = None, None, None, lambda found: None, lambda found: None
         self.journal, self.note, self.opened = [], history.Note(""), {}
         self.shield, self.sites = shield.Shield(), {}
@@ -630,7 +645,7 @@ class PC:
         if kind in ("click", "fill"):
             name = self.elements[action["id"]].name[:60] if action.get("id") in self.elements else ""
             return f"{'Clicking' if kind == 'click' else 'Filling in'} {name}".strip()
-        return {"open": f"Opening {text}", "focus": f"Switching to {text}", "move": f"Moving {text} to the {action.get('to')} monitor", "type": f"Typing {text}", "key": f"Pressing {text}", "scroll": "Scrolling", "drag": "Dragging", "picture": "Drawing", "chase": "Hitting targets", "echo": "Watching the pattern", "typealong": "Typing what the page shows", "wait": "Waiting", "draw": "Pointing it out", "at": "Setting a reminder", "when": "Keeping an eye on it", "remember": "Remembering that", "forget": "Forgetting that", "bar": "Moving my box"}[kind]
+        return {"open": f"Opening {text}", "focus": f"Switching to {text}", "move": f"Moving {text} to the {action.get('to')} monitor", "type": f"Typing {text}", "key": f"Pressing {text}", "scroll": "Scrolling", "drag": "Dragging", "picture": "Drawing", "chase": "Hitting targets", "echo": "Watching the pattern", "typealong": "Typing what the page shows", "wait": "Waiting", "draw": "Pointing it out", "at": "Setting a reminder", "when": "Keeping an eye on it", "remember": "Remembering that", "forget": "Forgetting that", "send": "Sending it", "bar": "Moving my box"}[kind]
 
     def follow(self):
         now, open_still = self.front(), self.alive(self.hwnd)
@@ -1397,6 +1412,9 @@ class PC:
             self.approve(f"{'Type and run' if exe in TERMINALS else 'Type and send'} in {win32gui.GetWindowText(hwnd)[:60]}", (self.typed.pop(hwnd, "") + text).strip())
         else:
             self.typed[hwnd] = self.typed.get(hwnd, "") + text
+            self.wrote = hwnd, self.typed[hwnd], time.monotonic()
+        ending = softly and text.endswith("\n") and exe not in EDITORS
+        text = text[:-1] if ending else text
         events, lines = [], text.split("\n")
         for line_number, line in enumerate(lines):
             if line_number:
@@ -1423,6 +1441,8 @@ class PC:
                     sent, self.sent_at = upto, time.monotonic()
                     time.sleep(FRAME)
                 time.sleep(0.04)
+        if ending:
+            self.enter_and_check(hwnd)
         if box and self.note.kind == "unsure":
             try:
                 after = box.Value
@@ -1505,6 +1525,7 @@ class PC:
             if worked:
                 self.note.sure(lambda: self.refill(auto.ValuePattern(pattern=field), before, action["text"], ""))
                 self.typed[self.hwnd] = action["text"]
+                self.wrote = self.hwnd, action["text"], time.monotonic()
         except (Stopped, PermissionError):
             raise
         except Exception:
@@ -1527,6 +1548,9 @@ class PC:
             self.approve(f"Press {combo.title()} in {win32gui.GetWindowText(hwnd)[:60]}{unseen}", detail)
             if sending:
                 self.typed.pop(hwnd, None)
+            if combo == "enter" and exe_of(hwnd) not in TERMINALS | EDITORS:
+                self.enter_and_check(hwnd)
+                return
         self.press(codes)
         self.pause(0.12)
         self.follow()
@@ -1535,6 +1559,99 @@ class PC:
         was = store.load_settings()["place"]
         self.note.sure(lambda: self.show("putback", was), loose=True)
         self.show("place", action["to"])
+
+    def draft(self, hwnd, wrote=""):
+        self.hwnd, found = hwnd, self.scan(hwnd)
+        sends = [e for e in found.values() if e.kind == "button" and SENDS.fullmatch(" ".join(re.findall(r"\w+", e.name.lower())))]
+        beside_box = lambda box: min((e for e in sends if gap(e.rect, box.rect) < 200), key=lambda e: gap(e.rect, box.rect), default=None)
+        boxes = [e for e in found.values() if e.kind == "edit" and flat(e.value) and not SEARCHES.search(e.name)]
+        known = exe_of(hwnd) in SENDS_ON_ENTER - EDITORS
+        boxes = [e for e in boxes if known or WRITES.search(e.name) or beside_box(e)]
+        words = flat(wrote or self.typed.get(hwnd, ""))[:1900]
+        rank = lambda e: ("focused" in e.state, bool(words) and words in flat(e.value), beside_box(e) is not None)
+        box = max(boxes, key=rank, default=None)
+        return box, box and beside_box(box)
+
+    def still_there(self, box):
+        try:
+            return flat(box.value) in flat(shield.clean(box.item.GetCurrentPropertyValue(30045)))
+        except Exception:
+            return any(e.kind == "edit" and flat(e.value) == flat(box.value) for e in self.scan(self.hwnd).values())
+
+    def went(self, box, longest=1.2):
+        until = time.monotonic() + longest
+        while self.still_there(box):
+            if time.monotonic() > until:
+                return False
+            self.pause(0.05)
+        return True
+
+    def click_send(self, box, button):
+        users, spot = self.front(), ((button.rect[0] + button.rect[2]) // 2, (button.rect[1] + button.rect[3]) // 2)
+        self.pause(self.travel(spot))
+        if not self.still_there(box):
+            return True
+        self.show("press", spot)
+        if not self.use(button.item, "button", 1):
+            self.post_click(self.window_at(spot)[0], spot, "left", 1)
+        self.pause(0.12)
+        self.hand_back(users)
+        return self.went(box, 2.5)
+
+    def enter_and_check(self, hwnd):
+        box, _ = self.draft(hwnd)
+        self.press([13])
+        self.pause(0.12)
+        self.follow()
+        if not box or MAILS.search(win32gui.GetWindowText(hwnd)) or not self.alive(hwnd) or self.went(box):
+            return
+        self.hwnd = hwnd
+        now, button = self.draft(hwnd, box.value)
+        if not now or flat(now.value) != flat(box.value):
+            return
+        if button and self.click_send(now, button):
+            return
+        if button or WRITES.search(now.name):
+            raise RuntimeError("It wasn't sent. The message is still in the box")
+
+    def do_send(self, action):
+        hwnd = self.guard()
+        if exe_of(hwnd) in TERMINALS:
+            self.do_key({"do": "key", "text": "enter"})
+            return
+        self.refuse(self.shield.sending())
+        box, button = self.draft(hwnd)
+        there, words, at = self.wrote
+        if not box and there != hwnd and self.alive(there) and exe_of(there) not in TERMINALS | VAULTS and time.monotonic() - at < 600:
+            self.hwnd = hwnd = there
+            box, button = self.draft(hwnd, words)
+            box = box if box and flat(words)[:1900] in flat(box.value) else None
+        if not box:
+            raise ValueError("I can't see a message waiting to be sent")
+        title = win32gui.GetWindowText(hwnd)
+        self.approve(f"Send this in {title[:60]}", box.value)
+        self.typed.pop(hwnd, None)
+        by_button = button and (MAILS.search(title) or "ctrl" in button.name.lower())
+        if not by_button:
+            if "focused" not in box.state:
+                spot = (box.rect[0] + min(80, (box.rect[2] - box.rect[0]) // 2), (box.rect[1] + box.rect[3]) // 2)
+                self.pause(self.travel(spot))
+                self.show("press", spot)
+                with self.borrow():
+                    box.item.SetFocus()
+                    time.sleep(0.05)
+                    send([key_event(13, 0, 0), key_event(13, 0, 2)])
+                    time.sleep(0.05)
+            else:
+                self.press([13])
+            if self.went(box):
+                return
+            now, button = self.draft(hwnd, box.value)
+            if not now or flat(now.value) != flat(box.value):
+                return
+            box = now
+        if not button or not self.click_send(box, button):
+            raise RuntimeError("It wasn't sent. The message is still in the box")
 
     def shield_key(self, combo, hwnd):
         if self.sure:
@@ -1685,13 +1802,13 @@ class PC:
                 found.append(hwnd)
         return found
 
-    def scan(self):
+    def scan(self, window=0):
         client = auto.uiautomation._AutomationClient.instance()
         api, core = client.IUIAutomation, client.UIAutomationCore
         request = api.CreateCacheRequest()
         for prop in (30000, 30001, 30003, 30005, 30008, 30019, 30045, 30079, 30086, 30096):
             request.AddProperty(prop)
-        found, seen, hwnd = {}, set(), self.here()
+        found, seen, hwnd = {}, set(), window or self.here()
         bars = [w for w in (win32gui.FindWindow("Shell_TrayWnd", None), win32gui.FindWindow("Shell_SecondaryTrayWnd", None)) if w and w != hwnd] if self.wants_taskbar else []
         for source in [page_of(hwnd) or hwnd, *self.popups(), *bars]:
             try:
