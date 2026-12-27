@@ -4,6 +4,7 @@ from difflib import SequenceMatcher
 from urllib.parse import quote_plus
 
 import alerts
+import kit
 import memory
 import switches
 from monitors import NAMED, spot_of
@@ -432,4 +433,6 @@ def match(text, apps):
         name = next((a for a in apps if plain(a) == opened[1]), same[0] if len(same) == 1 else None)
         if name:
             return "steps", [f"open {name}"], f"Opened {short_name(name)}"
+    if step := kit.spoken(text):
+        return "steps", [step], "Done"
     return move(said) or web(said)

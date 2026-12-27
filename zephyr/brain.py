@@ -18,6 +18,7 @@ from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, ClaudeSDKClie
 import alerts
 import commands
 import history
+import kit
 import mem
 import shield
 import store
@@ -78,6 +79,7 @@ Two to four plain sentences.
 Who does what, and by when if it was said.
 ## Open questions
 Short bullet points. Only what was said, nothing made up. No other text."""
+ON_SCREEN = re.compile(r"\b(?:screen|page|website|site|web|tab|window|browser|online|email|inbox|chat|message|google|youtube|click|scroll|here|this form|app)\b", re.I)
 ONGOING = re.compile(r"\b(tests?|games?|quiz(?:zes)?|exam|levels?|rounds?|puzzles?|survey|forms?|whole|entire|all|every(?:thing)?|each|until|till|finish|complete|keep|rest|play|solve|beat|through|both|steps?|questions?)\b", re.I)
 NOT_YET = "\n\nBefore this ends, check it against the whole request: {}\nIf any part is left, carry on with `do`. A test or game that has ended counts as done, so don't start it again. If all of it is done, reply with one short sentence and no tool."
 COURSE = "You were working on this request: {}\nWhile you did, the user said: {}\nYour steps so far: {}\nIf that changes or corrects the request, change course now: keep what is still right, undo only what it makes wrong, then finish the request the way they now want it. If it wasn't meant for you, carry on with the request as it was. Never answer ignore here."
@@ -214,6 +216,8 @@ class Brain:
             return {"content": [{"type": "text", "text": str(error)}], "is_error": True}
         except Exception as error:
             return {"content": [{"type": "text", "text": f"Failed: {error}"}], "is_error": True}
+        if worked and steps and self.pc.kit.ended(steps):
+            say = self.pc.kit.told(self.pc.remarks)
         if say and worked and not self.doubted and ONGOING.search(self.request):
             self.doubted = True
             content[0] = {**content[0], "text": content[0]["text"] + NOT_YET.format(self.request)}
@@ -228,7 +232,7 @@ class Brain:
 
     def act(self, steps, say):
         content, worked = self.pc.run(steps)
-        looking = not steps or any(s.split()[:1] in (["shot"], ["find"], ["read"]) for s in steps)
+        looking = not steps or any(s.split()[:1] in (["shot"], ["find"], ["read"]) for s in steps) or self.pc.kit.reading(steps)
         if worked and (looking or self.only_opened(steps)):
             worked = False
         if self.later and len(content) == 1 and not (say and worked) and self.pc.hwnd != self.began_in and content[0]["text"] != "Done.":
@@ -342,6 +346,9 @@ class Brain:
         return not self.client or self.context > CONTEXT_LIMIT or (self.context and time.monotonic() - self.used_at > KEPT[self.client.kept]) or self.client.written_for != self.instructions
 
     def first_look(self, request, stay=False):
+        if not stay and not self.always_shot and kit.wanted(request) and not ON_SCREEN.search(request) and not self.pc.showing_file():
+            self.pc.hwnd, self.later = self.pc.front(), ""
+            return self.pc.glance()
         leaving, online = commands.leaves_window(request) if not stay else (False, False)
         if leaving and not self.always_shot:
             self.pc.hwnd = self.pc.front()
@@ -406,10 +413,12 @@ class Brain:
             try:
                 failed = await self.on_pc(self.pc.quick, value, kind == "steps")
             except Stopped:
-                return "Stopped."
+                return self.pc.kit.why or "Stopped."
             if failed:
                 self.unlearn(said)
                 return ""
+            if any(step.startswith("tool ") for step in value):
+                reply = self.pc.kit.told(self.pc.remarks)
         self.show("spent", {"input": 0, "cached": 0, "output": 0, "requests": 0, "seconds": time.monotonic() - started})
         self.recent = [*self.recent, (request[:160], reply)][-REMEMBERED:]
         self.untold.append(f"{request[:80]} ({reply})")
@@ -728,6 +737,8 @@ class Brain:
         self.told_day = today
         if self.already:
             aside.append(self.already)
+        if tools := kit.hint(request):
+            aside.append(tools)
         facts = self.pc.memory.matching(request) if self.pc.memory else []
         if self.pc.mem and (known := self.pc.mem.recall(request, facts, renewed)):
             aside.append(known)

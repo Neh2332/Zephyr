@@ -32,12 +32,15 @@ import alongside
 import commands
 import eyes
 import history
+import kit
 import monitors
 import pictures
 import reflex
 import shield
 import store
+import safe
 import switches
+import tools
 from sharing import KeysHeld, key_event, send
 
 SHOT = (1280, 720)
@@ -78,6 +81,7 @@ SMALL_WORDS = {"the", "and", "for", "that", "this", "with", "then", "from", "int
 GOING = re.compile(r"\b(delete|remove|trash|archive)\b|ctrl\+[wd]\b|alt\+f4", re.I)
 HARMLESS_KEYS = {"esc", "tab", "shift+tab", "home", "end", "pageup", "pagedown", "left", "right", "up", "down", "ctrl+home", "ctrl+end", "ctrl+c", "ctrl+a", "ctrl+f", "ctrl+l", "f5", "ctrl+r", "ctrl+tab", "ctrl+shift+tab", "win", "win+a", "win+shift+s", "ctrl+plus", "ctrl+minus"}
 OPPOSITE = {"volumeup": "volumedown", "volumedown": "volumeup", "volumemute": "volumemute", "playpause": "playpause", "nexttrack": "prevtrack", "prevtrack": "nexttrack", "win+d": "win+d", "f11": "f11", "alt+left": "alt+right", "alt+right": "alt+left", "ctrl+z": "ctrl+y", "ctrl+y": "ctrl+z"}
+OFFICE = {"winword.exe", "excel.exe", "powerpnt.exe", "onenote.exe", "acrobat.exe", "acrord32.exe", "foxitpdfeditor.exe", "soffice.bin", "resolve.exe", "photoshop.exe", "afterfx.exe", "adobe premiere pro.exe", "capcut.exe", "notepad.exe", "notepad++.exe"}
 SNAPS = {"win+up", "win+down", "win+left", "win+right"}
 BROWSERS = {"chrome.exe", "msedge.exe", "firefox.exe", "helium.exe", "brave.exe", "opera.exe", "vivaldi.exe"}
 Element = namedtuple("Element", "kind name value state rect item")
@@ -280,6 +284,8 @@ def parse_step(step):
         return {"do": "when", "kind": (found["still"] or found["kind"]).lower(), "target": (found["target"] or "").strip(" '\""), "action": found["action"].lower(), "text": found["text"][:500]}
     if verb in ("remember", "forget") and rest:
         return {"do": verb, "text": rest}
+    if verb == "tool" and rest:
+        return kit.parse(rest)
     if verb == "read":
         return {"do": "read"}
     if verb in ("find", "shot"):
@@ -394,7 +400,8 @@ class PC:
         self.alerts, self.memory, self.mem, self.watch, self.unwatch = None, None, None, lambda found: None, lambda found: None
         self.journal, self.note, self.opened = [], history.Note(""), {}
         self.turned, self.pressed, self.remarks = {}, set(), []
-        self.shield, self.sites = shield.Shield(), {}
+        self.shield, self.sites, self.kit = shield.Shield(), {}, kit.Kit(self)
+        self.request, self.log = "", lambda *_: None
         self.forget()
 
     def forget(self):
@@ -652,6 +659,8 @@ class PC:
         if kind in ("click", "fill"):
             name = self.elements[action["id"]].name[:60] if action.get("id") in self.elements else ""
             return f"{'Clicking' if kind == 'click' else 'Filling in'} {name}".strip()
+        if kind == "tool":
+            return f"Using {action['name']} on {text.partition('|')[0].strip()}" if text else f"Using {action['name']}"
         if kind == "switch":
             return switches.DOING[action["what"], action["on"]]
         return {"open": f"Opening {text}", "focus": f"Switching to {text}", "move": f"Moving {text} to the {action.get('to')} monitor", "type": f"Typing {text}", "key": f"Pressing {text}", "scroll": "Scrolling", "drag": "Dragging", "picture": "Drawing", "chase": "Hitting targets", "echo": "Watching the pattern", "typealong": "Typing what the page shows", "wait": "Waiting", "draw": "Pointing it out", "at": "Setting a reminder", "when": "Keeping an eye on it", "remember": "Remembering that", "forget": "Forgetting that", "send": "Sending it", "bar": "Moving my box"}[kind]
@@ -801,9 +810,14 @@ class PC:
         except Stopped:
             raise
         except Exception as error:
+            if actions and all(a["do"] == "tool" for a in actions):
+                return [{"type": "text", "text": "\n".join([*self.remarks, f"Failed: {error}"])}], False
             return self.look(shot, find, f"Did {done} of {len(steps)} steps, then failed: {error}"), False
         if self.shapes:
             self.show("shapes", self.shapes)
+        if actions and all(a["do"] == "tool" for a in actions):
+            picture = [{"type": "image", "data": self.kit.picture, "mimeType": "image/jpeg"}] if self.kit.picture else []
+            return [{"type": "text", "text": "\n".join(self.remarks)}, *picture], True
         if reading:
             self.pause(0.3 if actions else 0)
             return self.read_page(), True
@@ -869,7 +883,7 @@ class PC:
             return None
 
     def quick(self, steps, sure=False):
-        self.sure = sure
+        self.sure, self.kit.why, action = sure, "", {"do": ""}
         try:
             for step in steps:
                 self.check()
@@ -883,7 +897,8 @@ class PC:
                     self.press(parse_keys(combo))
                 else:
                     self.perform(action)
-        except (Stopped, PermissionError):
+        except (Stopped, PermissionError) as error:
+            self.kit.why = str(error) if action["do"] == "tool" and not isinstance(error, (Stopped, kit.Refused)) else ""
             raise Stopped("Stopped.")
         except Exception as error:
             return str(error)
@@ -958,6 +973,9 @@ class PC:
                 self.reach(before)
         elif self.front() not in (before, 0):
             self.hwnd = self.front()
+
+    def showing_file(self):
+        return exe_of(self.front()) in OFFICE
 
     def names_other_app(self, request):
         said, title = f" {' '.join(re.findall(r'[a-z0-9]+', request.lower()))} ", win32gui.GetWindowText(self.hwnd).lower()
@@ -1969,6 +1987,9 @@ class PC:
         if flat and (not shown or " ".join(shown.split())[:1900] in flat or flat in " ".join(shown.split()) and len(shown) < len(flat) * 1.1):
             return typed
         return shown or typed
+
+    def do_tool(self, action):
+        self.remarks.append(self.kit.run(action))
 
     def do_wait(self, action):
         self.pause(min(action["amount"], 5))
