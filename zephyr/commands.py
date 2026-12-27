@@ -71,7 +71,7 @@ APP_SLOT = re.compile(r"(\b(?:open|launch|start|switch to|go to|go into|get into
 SIDE_ITEM = re.compile(r"\b(help|manual|readme|documentation|website|eula|reference|release notes|uninstall|faqs?|samples?|tutorial|setup|tools for|install|license|on the web)\b", re.I)
 SCREEN = r"(?: (?P<{}>monitor|screen|display|one))?"
 MOVE = re.compile(rf"(?:move|drag|put|send|bring|throw|shift) (?P<what>.+?)(?: (?:that's |that is )?(?:from|on) (?:my |the )?(?P<from>{NAMED}){SCREEN.format('from_shown')})? (?:over )?(?:to|on|onto) (?:my |the )?(?P<to>{NAMED}){SCREEN.format('shown')}")
-ME = {"zephyr", "yourself", "box", "bar", "zephyr box", "zephyr bar", "zephyr's box"}
+ME = {"zephyr", "yourself", "myself", "your box", "my box", "box", "bar", "zephyr box", "zephyr bar", "zephyr's box"}
 TO_SPOT = re.compile(r"(?:move|put|send|bring|drag|place|shift) (?:the |your |my )?(?P<what>.+?) (?:over |back |down |up |right )?(?:to|into|in|at|on|onto) (?P<spot>.+)")
 HOME = {f"{verb} {me} back{end}" for verb in ("move", "put") for me in ("zephyr", "yourself", "the box", "the bar", "the zephyr box") for end in ("", " to the top", " to the top middle")} | {"go back to the top", "reset your position"}
 CALL_ON = re.compile(r"(?:(?:turn|switch) on|start|enter|enable|go into|go in|begin)(?: a| the| my)? (?:call|meeting) (?:mode|notes)|(?:turn|switch|put) (?:the )?(?:call|meeting) mode on|(?:call|meeting) mode(?: on)?|(?:start |begin )?(?:take|taking) notes (?:on|for|in|of|during) (?:this|the|my) (?:call|meeting)|(?:listen to|record|note down|transcribe) (?:this|the|my) (?:call|meeting)|i'm (?:in|on|joining) a (?:call|meeting) (?:now )?(?:so )?take notes")
@@ -257,6 +257,11 @@ def long_words(text):
     return {word for word in re.findall(r"[a-z0-9]+", text.lower()) if len(word) > 3}
 
 
+def still_the_box(text):
+    said = plain(FILLER.sub("", LEAD.sub("", plain(text))))
+    return re.sub(r"^(?:move|put|bring|shift|drag)(?: (?:it|this|that))?(?: over| back)? (?=(?:to|into|in|at|on|onto) )", "move zephyr ", said)
+
+
 def leaves_window(text):
     said = plain(text)
     return bool(LEAVING.match(said)), bool(WEB.search(said))
@@ -357,7 +362,7 @@ def match(text, apps):
         return "clear", None, "Cleared"
     if said in HOME:
         return "place", "", "Back at the top"
-    spot = TO_SPOT.fullmatch(said)
+    spot = TO_SPOT.fullmatch(plain(FILLER.sub("", LEAD.sub("", said))))
     if spot and spot["what"] in ME and (where := spot_of(spot["spot"])):
         return "place", where, "Moved"
     if SEND.fullmatch(said):

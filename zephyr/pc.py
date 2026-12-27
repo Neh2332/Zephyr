@@ -13,6 +13,7 @@ from collections import namedtuple
 from contextlib import contextmanager
 from ctypes import wintypes
 from pathlib import Path
+from types import SimpleNamespace
 
 import mss
 import numpy as np
@@ -256,11 +257,12 @@ def parse_step(step):
         spot = parse_spot(words[-1]) if len(words) > 1 and re.search(r"\d", words[-1]) else {}
         return {"do": "scroll", "amount": float(words[0]) if amount is None else amount, **spot}
     if verb == "move":
-        away = re.fullmatch(r"(?:the |your )?(.+?) (?:in)?to (.+)", rest.lower())
+        away = re.fullmatch(r"(?:the |your )?(.+?) (?:in)?to (?:the |my )?(.+)", rest.lower())
         if away and away[1] in commands.ME:
-            where = away[2] if re.fullmatch(monitors.NAMED, away[2]) else monitors.spot_of(away[2])
+            named = re.fullmatch(rf"({monitors.NAMED})( {monitors.SHOWN})?", away[2])
+            where = named[1] if named and (named[2] or named[1] not in ("left", "right")) else monitors.spot_of(away[2])
             if not where:
-                raise ValueError("Say where, such as move Zephyr to middle, or to left for the left monitor")
+                raise ValueError("Say where, such as move Zephyr to middle, to left, or to left monitor")
             return {"do": "bar", "to": where}
         found = re.fullmatch(rf"(.+?)(?: from ({monitors.NAMED})(?: monitor)?)? to ({monitors.NAMED})(?: monitor)?", rest, re.I)
         if not found:
@@ -385,7 +387,7 @@ class PC:
         self.apps, self.tempo, self.shot, self.pointer = {}, 1.0, SHOT, None
         self.wanted, self.shapes, self.moved, self.sure = set(), [], False, False
         self.began_at, self.used_at, self.sent_at, self.held, self.stepped_from, self.step_at, self.whole = 0.0, 0.0, 0.0, False, 0, 0.0, False
-        self.tool, self.early, self.typed, self.agreed, self.only_watching, self.wrote = "", None, {}, set(), False, (0, "", 0.0)
+        self.tool, self.early, self.typed, self.agreed, self.only_watching, self.wrote, self.boxed_at = "", None, {}, set(), False, (0, "", 0.0), -1e9
         self.alerts, self.memory, self.mem, self.watch, self.unwatch = None, None, None, lambda found: None, lambda found: None
         self.journal, self.note, self.opened = [], history.Note(""), {}
         self.shield, self.sites = shield.Shield(), {}
@@ -1558,7 +1560,37 @@ class PC:
     def do_bar(self, action):
         was = store.load_settings()["place"]
         self.note.sure(lambda: self.show("putback", was), loose=True)
-        self.show("place", action["to"])
+        if said := self.place_box(action["to"]):
+            raise ValueError(f"{said}, so nothing moved")
+
+    def place_box(self, to):
+        moved = SimpleNamespace(done=threading.Event(), said="", trouble="")
+        self.show("place", (self.room_for_box(*to) if isinstance(to, tuple) else to, moved))
+        moved.done.wait(1)
+        if moved.trouble:
+            raise ValueError(moved.trouble)
+        self.boxed_at = time.monotonic()
+        return moved.said
+
+    def room_for_box(self, spot, where):
+        if where == "screen" or not where and not re.search("left|right", spot):
+            return spot, "", []
+        if re.fullmatch(monitors.NAMED, where):
+            return spot, where, []
+        shell = ("Shell_TrayWnd", "Shell_SecondaryTrayWnd", "WorkerW", "Progman")
+        wide = lambda w: win32gui.GetWindowRect(w)[2] - win32gui.GetWindowRect(w)[0]
+        usable = [w for w in windows() if not win32gui.IsIconic(w) and win32gui.GetClassName(w) not in shell and wide(w) > 400 and not win32gui.GetWindowLong(w, win32con.GWL_EXSTYLE) & win32con.WS_EX_TOOLWINDOW]
+        if where == "window":
+            usable = [self.hwnd] if self.hwnd in usable else usable[:1]
+        elif re.fullmatch(r"(?:web |internet )?browser", where):
+            usable = [w for w in usable if exe_of(w) in BROWSERS][:1]
+        elif where:
+            usable = [w for w in self.windows_named(where) if w in usable][:1]
+        elif self.hwnd in usable:
+            usable = [self.hwnd, *(w for w in usable if w != self.hwnd)]
+        if where and not usable:
+            raise ValueError(f"I can't see a window called {where}")
+        return spot, "" if not where else "there", [win32gui.GetWindowRect(w) for w in usable]
 
     def draft(self, hwnd, wrote=""):
         self.hwnd, found = hwnd, self.scan(hwnd)

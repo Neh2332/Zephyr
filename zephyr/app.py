@@ -989,7 +989,7 @@ class Interface:
         bar = self.bar
         if not bar.isVisible() or bar.dragging or not lively():
             change()
-            return
+            return True
         self.rest.stop()
         bar.carried = True
         try:
@@ -997,9 +997,14 @@ class Interface:
         except ValueError:
             bar.carried = False
             raise
+        if (bar.rest_at - bar.pos()).manhattanLength() < 12:
+            self.hauling, bar.carried = None, False
+            bar.settle()
+            return False
         self.pointer.travel(self.grip(), 0.35, False)
         self.hauling = bar.pos(), time.monotonic() + 0.38
         self.tick()
+        return True
 
     def haul(self):
         if not self.hauling:
@@ -1141,9 +1146,11 @@ class Interface:
             bar.summon()
         elif kind == "place":
             try:
-                self.carry_bar(lambda: bar.put_on(data))
+                data[1].said = "" if self.carry_bar(lambda: bar.put_on(data[0])) else "I'm already there"
             except ValueError as error:
-                bar.notice(str(error))
+                data[1].trouble = str(error)
+            finally:
+                data[1].done.set()
         elif kind == "ear":
             bar.set_hearing(data or self.agent.hearing)
         elif kind == "hearing":

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QAbstractButton, QApplication, QHBoxLayout, QLabel
 
 from flight import Flight
 from glass import Glass, paint_glass, paint_panel
-from monitors import monitor_of, pick, spot_in
+from monitors import inside_of, monitor_of, monitors, pick, spot_in
 from motion import Ease, lively
 from store import save_settings
 from ui import ACCENT, BRIGHT, FLOATING, FONT, ON_ACCENT, THEMES, bring_forward, icon
@@ -738,11 +738,23 @@ class Bar(QWidget):
         save_settings(self.settings)
         self.settle()
 
-    def put_at(self, spot, name):
-        here = monitor_of(int(self.winId()))
-        chosen = pick(name, here) if name else here
-        area = self.screen_of(chosen).availableGeometry()
-        self.put(spot_in(spot, (area.left(), area.top(), area.right(), area.bottom()), round(self.motion.springs["tall"].goal)))
+    def put_at(self, spot, name, rects):
+        here, among = monitor_of(int(self.winId())), monitors()
+        chosen, room = pick(name, here) if name and name != "there" else here, None
+        for rect in rects:
+            on = next((m for m in among if inside_of(rect, m.rect)), here)
+            if name == "there" or on == here:
+                chosen, room = on, rect
+                break
+        screen, half = self.screen_of(chosen), WIDTH // 2 + DOWN
+        area, tall = screen.availableGeometry(), round(self.motion.springs["tall"].goal)
+        edges = [area.left(), area.top(), area.right(), area.bottom()]
+        if room:
+            start, scale = screen.geometry().topLeft(), screen.devicePixelRatio()
+            seen = [start.x() + (room[0] - start.x()) / scale, start.y() + (room[1] - start.y()) / scale, start.x() + (room[2] - start.x()) / scale, start.y() + (room[3] - start.y()) / scale]
+            edges = [round(max(a, b) if n < 2 else min(a, b)) for n, (a, b) in enumerate(zip(edges, seen))]
+        at_edge = "left" in spot and edges[0] == area.left() or "right" in spot and edges[2] == area.right()
+        self.put(spot_in(spot, edges, tall, 0 if at_edge else half))
 
     def screen_of(self, monitor):
         return next((s for s in QApplication.screens() if s.geometry().topLeft() == QPoint(*monitor.rect[:2])), QApplication.primaryScreen())

@@ -8,7 +8,8 @@ import win32gui
 
 Monitor = namedtuple("Monitor", "rect work main side")
 NAMED = r"(?:non[- ]?main|not main|secondary|second|other|side|main|primary|left|right)"
-SPOT = re.compile(rf"(?:the )?(?:very |dead |exact )?(?P<spot>(?:middle|cent(?:er|re)|top|bottom|left|right)(?:[ -](?:middle|cent(?:er|re)|left|right))?)(?: side| corner| edge)?(?: (?:of|on|in) (?:my |the |this )?(?:(?P<on>{NAMED}) )?(?:screen|monitor|display))?", re.I)
+SPOT = re.compile(r"(?:the )?(?:very |dead |exact )?(?P<spot>(?:middle|cent(?:er|re)|top|bottom|left|right)(?:[ -](?:middle|cent(?:er|re)|left|right))?)(?:[ -]hand)?(?: side| corner| edge)?(?: (?:of|on|in) (?:my |the |this |that |your )?(?P<of>.+))?", re.I)
+SHOWN = r"(?:screen|monitor|display)"
 
 
 def steady(read):
@@ -35,14 +36,22 @@ def spot_of(text):
     if not found:
         return None
     words = re.sub(r"cent(?:er|re)", "middle", found["spot"].lower()).replace("-", " ")
-    return words, (found["on"] or "").lower()
+    of = (found["of"] or "").lower().strip()
+    shown = re.fullmatch(rf"(?:({NAMED}) )?{SHOWN}", of)
+    if shown:
+        return words, shown[1] or "screen"
+    return None if re.search(rf"\b{SHOWN}\b", of) else (words, "window" if of in ("window", "app", "page") else of)
 
 
-def spot_in(spot, area, tall):
+def spot_in(spot, area, tall, half=0):
     left, top, right, bottom = area
-    across = left if "left" in spot else right if "right" in spot else (left + right) // 2
+    across = left + half if "left" in spot else right - half if "right" in spot else (left + right) // 2
     down = top if "top" in spot else bottom if "bottom" in spot else (top + bottom - tall) // 2
     return [across, down]
+
+
+def inside_of(rect, area):
+    return area[0] <= (rect[0] + rect[2]) // 2 < area[2] and area[1] <= (rect[1] + rect[3]) // 2 < area[3]
 
 
 def monitor_of(hwnd, among=None):

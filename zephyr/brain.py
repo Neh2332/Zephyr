@@ -44,11 +44,11 @@ MOVING = re.compile(rf"\b(?:move|drag|put|send|bring|throw|shift|open)\b[^.,]{{1
 WHOLE = re.compile(r"\b(screen|desktop|taskbar|tray|bottom|corner|monitor|start menu)\b", re.I)
 PROMPT = """You are Zephyr. You control the user's Windows PC. They speak to you, often casually or in half sentences, and the words can be misheard. Work out what they most likely mean from the screen, the apps they have and what was said before, and do that. If two hearings are given, take the one that makes sense.
 Work with `do`. Put every step you are sure of into one call, in order. Steps are plain strings:
-open Notepad | open https://example.com | open https://example.com in Firefox | open ms-settings:display | focus Inbox (part of a window title) | move Notepad to left (monitors: left, right, main, non-main, other. this or all also work as window. move Zephyr to middle moves your box)
+open Notepad | open https://example.com | open https://example.com in Firefox | open ms-settings:display | focus Inbox (part of a window title) | move Notepad to left (monitors: left, right, main, non-main, other. this or all also work as window. move Zephyr to left (side), middle or left monitor moves your box)
 click N (add right, middle or double) | fill N TEXT (replaces a field) | type TEXT (into the focused field) | key ctrl+s
-typealong FIRST WORDS (types out text the page shows, starting at those words, and keeps going as more appears, for typing tests. It types the whole test in one step) | chase X,Y (keeps clicking every target that looks like the one at X,Y as it appears, for aim trainers) | echo N (clicks start N, then watches tiles light up and clicks them back in order, every round, for memory games) | scroll 5 (down, -5 is up, add N to scroll inside it) | drag N N | wait SECONDS (only for slow pages, steps already wait for the screen to settle)
+typealong FIRST WORDS (types out text the page shows, starting at those words, and keeps going as more appears, for typing tests. It types the whole test in one step) | chase X,Y (keeps clicking every target that looks like the one at X,Y as it appears, for aim trainers) | echo N (clicks start N, then watches tiles light up and clicks them back in order, every round, for memory games) | scroll 5 (down, -5 is up, add N to scroll inside it) | drag N N | wait SECONDS (only for slow pages, other steps already wait)
 picture <svg viewBox='0 0 1000 600'>...</svg> (for every drawing, replaces the Paint canvas. Single quotes, under 1500 characters, <pattern> for repeats, <g transform='matrix(a b c d e f)'> to tilt for 3D)
-read (gives the whole text of the window, for emails, articles and long messages)
+read (whole text of the window, for emails, articles and long messages)
 at WHEN tell TEXT | at WHEN do REQUEST (a reminder, or a request to carry out then. WHEN is +10m, 17:30, 2026-12-28 09:00, daily 09:00, weekdays 09:00 or mon,thu 18:00)
 when N gone tell TEXT | when WORDS shows tell TEXT | when still tell TEXT (watches the window without you and then tells the user, or use do instead of tell. For something that is busy, wait for its Stop button or Working label to be gone)
 remember TEXT | forget WORDS (facts to keep about the user, never secrets)
@@ -362,6 +362,8 @@ class Brain:
         before, self.last_said = self.last_said, (said, time.monotonic())
         if self.use_instant:
             found = commands.match(request, self.pc.apps)
+            if time.monotonic() - self.pc.boxed_at < 60 and (moved := commands.match(commands.still_the_box(request), {})) and moved[0] == "place":
+                found = moved
             if before[0] == said and time.monotonic() - before[1] < 120:
                 self.unlearn(said)
             recipe = self.recipe(said)
@@ -381,7 +383,10 @@ class Brain:
             was, back = store.load_settings()[kind], "putback" if kind == "place" else "theme"
             self.pc.jot("Moving the bar" if kind == "place" else "Changing the theme").sure(lambda: self.show(back, was), loose=True)
         if kind == "place":
-            self.show("place", value)
+            try:
+                reply = await self.on_pc(self.pc.place_box, value) or reply
+            except ValueError:
+                return ""
         elif kind in ("call", "mind"):
             self.show("callmode" if kind == "call" else "mindmode", value)
         elif kind == "history":

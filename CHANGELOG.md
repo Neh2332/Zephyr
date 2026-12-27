@@ -10,6 +10,7 @@
 - You can talk a question over in your own words, instead of only picking one of its choices
 - Say where Zephyr's box should go, such as the middle of the screen, and watch the pointer carry it there
 - "Okay send" sends. Zephyr presses enter, checks that the message left, and clicks Send if it didn't
+- "Move Zephyr to the left" stays on the same monitor and uses the left side of the window. Say "left monitor" to change monitors
 
 ## 1.0.0
 
