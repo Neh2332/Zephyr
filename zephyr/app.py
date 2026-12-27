@@ -881,6 +881,7 @@ class Interface:
         bar.answered.connect(agent.write_answer)
         bar.mic.connect(self.listen)
         bar.put_down.connect(agent.put_down)
+        bar.power.connect(app.quit)
         bar.stop.connect(lambda: agent.halt())
         bar.opened.connect(window.open)
         bar.call.connect(agent.toggle_call)

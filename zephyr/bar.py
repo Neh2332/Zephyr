@@ -136,7 +136,7 @@ class Wave(QWidget):
 
 class Bar(QWidget):
     asked, answered, snoozed, noted, briefed = Signal(str), Signal(str), Signal(str), Signal(str), Signal(str)
-    mic, stop, opened, call, mind, put_down = Signal(), Signal(), Signal(), Signal(), Signal(), Signal(bool)
+    mic, stop, opened, call, mind, power, put_down = Signal(), Signal(), Signal(), Signal(), Signal(), Signal(), Signal(bool)
 
     def __init__(self, settings):
         super().__init__(None, FLOATING)
@@ -213,7 +213,8 @@ class Bar(QWidget):
         self.mind_button = Press("Start masterminding", self.mind.emit, "mind")
         self.settings_button = Press("Settings", self.opened.emit, "settings")
         self.close_button = Press("Hide Zephyr", self.tuck, "close")
-        for item in (self.mic_button, self.small, self.long, self.middle, self.send_button, self.stop_button, self.call_button, self.mind_button, self.settings_button, self.close_button):
+        self.power_button = Press("Quit Zephyr", self.power.emit, "power")
+        for item in (self.mic_button, self.small, self.long, self.middle, self.send_button, self.stop_button, self.call_button, self.mind_button, self.settings_button, self.close_button, self.power_button):
             row.addWidget(item)
         return self.controls
 
@@ -414,7 +415,7 @@ class Bar(QWidget):
         self.state = state
         busy = state in ("working", "starting") and not self.questioning
         if busy:
-            self.status.setText(self.status.fontMetrics().elidedText(text, Qt.ElideRight, WIDTH - 270))
+            self.status.setText(self.status.fontMetrics().elidedText(text, Qt.ElideRight, WIDTH - 310))
             self.middle.setCurrentWidget(self.status)
         else:
             self.middle.setCurrentWidget(self.composer)
@@ -436,7 +437,7 @@ class Bar(QWidget):
 
     def set_compact(self, compact):
         self.compact = compact
-        for item in (self.middle, self.settings_button, self.call_button, self.mind_button, self.close_button):
+        for item in (self.middle, self.settings_button, self.call_button, self.mind_button, self.close_button, self.power_button):
             item.setVisible(not compact)
         self.small.setVisible(compact and not self.talking)
         self.long.setVisible(compact and self.talking)

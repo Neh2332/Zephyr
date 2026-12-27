@@ -1,4 +1,5 @@
 import hashlib
+import os
 import queue
 import re
 import threading
@@ -14,6 +15,8 @@ import transcribe_cpp
 
 from store import DATA, SILENCE
 from tone import measure
+
+os.environ.setdefault("GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM", "1")
 
 MODELS = DATA / "models"
 SPEECH, DETECTOR, SHARP, TURN = "parakeet-unified-en-0.6b-Q8_0.gguf", "silero-vad-v6.2-F32.gguf", "cohere-transcribe-2.0-Q5_K_M.gguf", "smart-turn-v3.2-F32.gguf"

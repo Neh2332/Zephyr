@@ -105,6 +105,23 @@ def test_the_bar_says_when_it_is_put_away_and_opened(monkeypatch):
     bar.close()
 
 
+def test_the_power_button_sits_after_the_x_and_quits(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    import bar as bars
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(bars, "save_settings", lambda *_: None)
+    bar, told = bars.Bar(dict(store.DEFAULTS)), []
+    bar.power.connect(lambda: told.append("quit"))
+    bar.put_down.connect(told.append)
+    row = bar.controls.layout()
+    assert row.indexOf(bar.power_button) == row.indexOf(bar.close_button) + 1 == row.count() - 1
+    bar.power_button.click()
+    assert told == ["quit"]
+    bar.set_compact(True)
+    assert bar.power_button.isHidden()
+    bar.close()
+
+
 def test_after_minimizing_even_a_question_waits_for_the_listen_button(agent):
     agent.put_down(True)
     agent.put_down(False)
@@ -138,3 +155,9 @@ def test_only_a_reminder_offers_ten_more_minutes(agent, monkeypatch):
     with pytest.raises(SystemExit):
         agent.keep_time()
     assert shown == [("alarm", "Call Sam")]
+
+
+def test_loading_speech_never_locks_the_screen():
+    import os
+    import voice
+    assert voice.transcribe_cpp and os.environ["GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM"] == "1"
