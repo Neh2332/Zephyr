@@ -7,6 +7,7 @@
 - Several simple things in one request, such as "open Notepad and open Calculator", run without Claude
 - Words and shapes in games, canvases and other bare windows are read on your PC, so Claude can click them by number
 - Pictures show only the part that matters, and a picture that has not changed is not sent again
+- You can talk a question over in your own words, instead of only picking one of its choices
 
 ## 1.0.0
 

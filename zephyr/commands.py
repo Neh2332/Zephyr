@@ -44,6 +44,7 @@ CALMING = re.compile(r"(?:no|nope|wait|okay|ok|oh|ah|hey|zephyr|please|ugh|dude|
 LISTEN_OFF = {"stop listening", "stop listening to me", "don't listen", "turn off listening", "turn listening off", "listening off", "turn off listening mode", "turn listening mode off", "listening mode off", "turn off the mic", "turn off the microphone", "go to sleep"}
 YES = r"(?:yes|yeah|yep|yup|sure|ok|okay|do it|do that|go ahead|go for it|send it|send that|press it|click it|press enter|run it|post it|delete it|submit it|confirm|absolutely|of course|definitely|sounds good|looks good|that's fine|that's right|correct)"
 NO = r"(?:no|nope|nah|don't|do not|dont|cancel|stop|never mind|not yet|don't do it|don't do that|don't send it|don't press it|do not do it|cancel it|cancel that|no way|wait)"
+NOT_IT = re.compile(r"\b(?:no|not|nope|nah|neither|none|don't|dont|instead|isn't|rather)\b")
 ANSWER = re.compile(rf"(?:(?:uh|um|well|oh|i said|say|click|press|hit|choose|pick|and|please|zephyr|hey) )*(?:(?P<yes>{YES}(?: (?:{YES}|please|thanks|thank you|now|zephyr|and|then))*)|(?P<no>{NO}(?: (?:{NO}|please|thanks|thank you|zephyr))*))")
 TASK = r"(?:did|do|just did|were doing|have done|changed|opened)"
 UNDO_MINE = re.compile(rf"(?:no )?(?:undo|reverse|revert|take back|put back)(?: (?:everything|all|all of it|all of that|whatever|the (?:last )?thing|the things))?(?: (?:what|that|everything))? you (?:just |last )?{TASK}(?: there| just now)?|(?:undo|reverse|revert)(?: your| the)? last (?:task|action|request|thing(?: you did)?)|(?:undo|reverse) (?:everything|all of that|all of it|the whole thing)|put (?:it|that|everything|things)(?: all)? back (?:the way|how|to how|like) (?:it was|they were|it had been)(?: before)?")
@@ -226,17 +227,32 @@ def ends_session(text):
 def picks(text, options):
     said = plain(text)
     words = set(re.findall(r"[a-z0-9']+", said))
-    if len(words) > 8:
-        return ""
     exact = [o for o in options if plain(o) == said]
+    if len(words) > 8 or NOT_IT.search(said) and not exact:
+        return ""
     held = [o for o in options if plain(o) and re.search(rf"\b{re.escape(plain(o))}\b", said)]
     place = next((n for n, names in enumerate((("first", "one", "1"), ("second", "two", "2"), ("third", "three", "3"), ("fourth", "four", "4"))) if words & set(names) and words <= {*names, "the", "option", "number", "one"}), None)
     if exact or len(held) == 1:
         return (exact or held)[0]
     if place is not None and place < len(options):
         return options[place]
+    words = words - {"the", "one", "option", "my", "on"} or words
     scores = [len(words & set(re.findall(r"[a-z0-9']+", plain(o)))) for o in options]
     return options[scores.index(max(scores))] if scores and max(scores) and max(scores) >= len(words) * 0.5 and scores.count(max(scores)) == 1 else ""
+
+
+def replies(text, about=""):
+    if verdict(text) or correcting(text):
+        return True
+    if musing(text):
+        return False
+    said = plain(text)
+    words, shared = said.split(), long_words(said) & long_words(about)
+    return meant(text) == "request" or len(words) < 7 or len(shared) > 1 or bool(NOT_IT.match(said) or re.match(r"(?:i want|i'd|i meant|i mean|both|either|it should|make|just)\b", said))
+
+
+def long_words(text):
+    return {word for word in re.findall(r"[a-z0-9]+", text.lower()) if len(word) > 3}
 
 
 def leaves_window(text):

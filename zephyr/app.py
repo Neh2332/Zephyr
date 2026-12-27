@@ -66,7 +66,7 @@ class Agent:
         self.pc = PC(self.tell, self.confirm)
         self.brain = Brain(self.pc, self.tell, self.ask, past=self.history)
         self.loop = self.brain.loop = asyncio.new_event_loop()
-        self.voice, self.task, self.last_esc = None, None, 0.0
+        self.voice, self.task, self.last_esc, self.about = None, None, 0.0, ""
         self.newer, self.updating = False, threading.Lock()
         self.listening, self.off, self.hearing = threading.Event(), threading.Event(), False
         self.waiting, self.lining_up, self.last_reply = deque(maxlen=5), threading.RLock(), ""
@@ -646,16 +646,34 @@ class Agent:
             return
         direct = commands.called(text)
         if self.deciding:
-            if commands.verdict(text):
-                self.answer(text)
+            self.settle_it(text)
         elif direct:
             self.answer(direct)
         elif self.options:
             chosen = commands.picks(text, self.options) or commands.verdict(text)
             if chosen:
                 self.answer(chosen)
+            elif commands.plain(text) not in commands.NOISE and commands.replies(text, self.about):
+                self.answer(f"{text} (their own words instead of a choice, so go by them. If it wasn't meant for you, ask again)")
         elif commands.plain(text) not in commands.NOISE or commands.verdict(text):
             self.answer(f"{text} (heard by the microphone. If it doesn't answer your question, it wasn't meant for you, so ask again)")
+
+    def settle_it(self, text, typed=False):
+        if commands.verdict(text):
+            self.answer(text)
+        elif commands.plain(text) in commands.NOISE or not self.job or not (typed or commands.meant(text) == "request" or commands.correcting(text) or commands.replies(text, self.about) and len(commands.long_words(text) & commands.long_words(self.about)) > 1):
+            return
+        elif commands.LATER.match(text):
+            self.waiting.append(text)
+            self.show("notice", "I'll do that next")
+        else:
+            self.redirect(text, not typed)
+
+    def write_answer(self, text):
+        if self.deciding and self.question.is_set() and text not in self.options:
+            self.settle_it(text, typed=True)
+        else:
+            self.answer(text)
 
     def hear_reply(self, text):
         text = self.meant_for_me(text)
@@ -691,7 +709,7 @@ class Agent:
     def redirect(self, text, voiced=False):
         with self.lining_up:
             earlier, queued = self.job, list(self.waiting)
-            earlier.replaced = True
+            earlier.replaced, earlier.pending = True, self.about if self.deciding and self.question.is_set() else ""
             self.halt("Changing course")
             self.waiting.extend(queued)
             self.begin(text, earlier=earlier, voiced=voiced)
@@ -717,7 +735,7 @@ class Agent:
 
     def begin(self, text, spoken=False, other="", earlier=None, undo="", voiced=False, flow=None):
         quiet = spoken and not flow and not self.last_reply.endswith("?") and commands.meant(text) == "maybe"
-        self.job = SimpleNamespace(text=text, quiet=quiet, voiced=spoken or voiced, replaced=False, earlier=earlier, undo=undo, flow=flow, entry="", tone=self.voice.tone if spoken and self.voice else None, notes=[], story=[*(earlier.story if earlier else []), text])
+        self.job = SimpleNamespace(text=text, quiet=quiet, voiced=spoken or voiced, replaced=False, pending="", earlier=earlier, undo=undo, flow=flow, entry="", tone=self.voice.tone if spoken and self.voice else None, notes=[], story=[*(earlier.story if earlier else []), text])
         if not quiet:
             self.show("heard", "" if self.job.voiced else text)
         self.task = asyncio.run_coroutine_threadsafe(self.work(text, self.task, spoken, other, self.job), self.loop)
@@ -778,7 +796,7 @@ class Agent:
 
     def ask(self, question, options, detail=""):
         with self.asking:
-            self.reply, self.options = "", options
+            self.reply, self.options, self.about = "", options, f"{question} {detail}".strip()
             self.answered.clear()
             self.question.set()
             self.asked_at = time.monotonic()
@@ -819,7 +837,7 @@ class Interface:
         self.bar = bar = Bar(settings)
         self.window = window = SettingsWindow(settings, VERSION, lambda: voice.microphones(refresh=not agent.listening.is_set()), agent)
         bar.asked.connect(agent.submit)
-        bar.answered.connect(agent.answer)
+        bar.answered.connect(agent.write_answer)
         bar.mic.connect(agent.talk)
         bar.stop.connect(lambda: agent.halt())
         bar.opened.connect(window.open)
