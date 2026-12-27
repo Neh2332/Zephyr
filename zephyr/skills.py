@@ -2,6 +2,12 @@ import re
 
 MOUSE = re.compile(r"\b(?:drag|curved?|lasso|trace|slowly|hold(?:ing)? (?:down )?(?:shift|ctrl|control|alt)|(?:ctrl|control|shift|alt) ?(?:and |\+ ?)?(?:drag|scroll|click)|zoom (?:in|out)|sideways|horizontally|right.?drag|slider|knob|resize|rotate|sketch|sign(?:ature)?)\b", re.I)
 MOVES = "drag takes more points for a curve (drag 10,20 40,60 90,20) and slow, right, ctrl, shift or alt at the end. scroll 5 shift goes sideways, scroll -5 ctrl zooms in."
+REACT = re.compile(r"\b(?:human ?benchmark|react(?:ion|s)?|reflex(?:es)?|quick.?time|(?:as soon as|the (?:moment|second|instant)|when(?:ever)?) (?:it|that|this|the \w+|something|one|a \w+) (?:\w+ )?(?:turns?|changes?|goes|appears?|pops?|lights?|flashes))\b", re.I)
+SIGNAL = "Never look and then click for fast things, use react. Put the click that starts it and react in one call, with every round in its number. It also gets past the screens between rounds."
+RECALL = re.compile(r"\b(?:human ?benchmark|verbal memory|memory (?:test|game)|(?:seen|came up|shown|showed|appeared) (?:it |them |already |before|earlier)|seen (?:or|and) new|new or seen|repeated words?)", re.I)
+FLASH = re.compile(r"\b(?:human ?benchmark|(?:number|visual|chimp|digit|memory) (?:memory|span|test|game)|(?:numbers?|letters?|tiles?|them) in (?:the right |alphabetical )?order|ascending|(?:lowest|smallest|low|small) to|disappears?|vanish(?:es)?|goes away|flash(?:es|ed|ing)?)\b", re.I)
+ROUNDS = "These do every round without looking back: repeat (types back what showed and went away), order (clicks numbers or letters from the lowest up, even once hidden), echo N (tiles that light up, one by one or together). Put the click that starts it in the same call."
+MEMORY = "Never go by memory for what came up earlier. recall N A B does every round itself: for each text shown at N it clicks A if it came up before, else B. Use X,Y for N if it's a picture. Elsewhere, (shown before) marks what did."
 APPS = {
     "excel": (r"excel\.exe", "ctrl+g goes to a typed cell, tab and enter move on, f2 edits, alt+plus sums, ctrl+shift+l filters."),
     "word": (r"winword\.exe", "ctrl+h replaces, ctrl+alt+1 makes a heading, ctrl+shift+l a list, f12 saves as."),
@@ -32,6 +38,15 @@ def tip(request, headline, told):
         told.add("mouse")
         found.append(MOVES)
     line = headline.split("\n")[0]
+    if "react" not in told and REACT.search(f"{request} {line}"):
+        told.add("react")
+        found.append(SIGNAL)
+    if "recall" not in told and RECALL.search(f"{request} {line}"):
+        told.add("recall")
+        found.append(MEMORY)
+    if "flash" not in told and FLASH.search(f"{request} {line}"):
+        told.add("flash")
+        found.append(ROUNDS)
     name = next((name for name, (where, _) in APPS.items() if re.search(where, line, re.I)), None)
     if name and name not in told:
         told.add(name)

@@ -8,7 +8,7 @@ import store
 from memory import SECRET
 
 MOST, DAYS, STEPS = 200, 30, 40
-HARMLESS = {"focus", "scroll", "wait", "draw", "chase", "echo", "open", "move"}
+HARMLESS = {"focus", "scroll", "wait", "draw", "chase", "react", "recall", "repeat", "order", "echo", "open", "move"}
 FINAL = {"typealong"}
 IN_WINDOW = {"type", "fill", "drag", "picture"}
 PRIVATE = "Something that looked private"

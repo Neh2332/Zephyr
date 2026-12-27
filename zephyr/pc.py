@@ -66,7 +66,7 @@ SEARCHES = re.compile(r"\b(?:search|find|filter|look up|address|url|password|sub
 WRITES = re.compile(r"\b(?:message|chat|reply|write|type|ask|prompt|compose|comment|body)\b", re.I)
 MAILS = re.compile(r"\b(?:gmail|outlook|proton ?mail|yahoo mail|mail|compose|inbox)\b", re.I)
 TERMINALS = {"cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "openconsole.exe", "conhost.exe", "tabby.exe", "wezterm-gui.exe", "mintty.exe"}
-TOUCHING = {"send", "switch", "typealong", "type", "fill", "picture", "drag", "chase", "echo"}
+TOUCHING = {"react", "recall", "repeat", "order", "send", "switch", "typealong", "type", "fill", "picture", "drag", "chase", "echo"}
 LONGEST_READ = 6000
 EDITS = re.compile(r"\b(delete|remove|erase|format|replace)\b", re.I)
 PAINT = "mspaint.exe"
@@ -79,7 +79,9 @@ LISTED, CHANGES, FOUND, SPARSE = 90, 50, 30, 6
 CAPTIONS = {"Minimize", "Maximize", "Restore", "Close", "System"}
 FLAT = {"text", "image"}
 WATCHED = [code for code in range(1, 0xFF) if code not in (3, 7, 10, 11, 0x87, 0xA3, 0xFF)]
-AHEAD = {"typealong", "switch", "open", "focus", "move", "click", "fill", "type", "key", "scroll", "drag", "picture", "chase", "echo"}
+AHEAD = {"react", "recall", "repeat", "order", "typealong", "switch", "open", "focus", "move", "click", "fill", "type", "key", "scroll", "drag", "picture", "chase", "echo"}
+SAYING = {"text", "word"}
+GO_ON = re.compile(r"(?:continue|next(?: (?:level|round|one|question))?|keep going|got it|ok(?:ay)?)\W*", re.I)
 QUIET = {"draw", "wait", "at", "when", "remember", "forget"}
 SHAPES = {"circle", "box", "arrow", "note"}
 SMALL_WORDS = {"the", "and", "for", "that", "this", "with", "then", "from", "into", "open", "click", "type", "please", "can", "you"}
@@ -308,6 +310,19 @@ def parse_step(step):
         return {"do": "echo", **(parse_spot(words[0]) if words else {}), "count": int(words[1]) if len(words) > 1 and words[1].isdigit() else 0}
     if verb == "chase" and words:
         return {"do": "chase", **parse_spot(words[0]), "count": int(words[1]) if len(words) > 1 and words[1].isdigit() else 0}
+    if verb in ("repeat", "order"):
+        return {"do": verb, "count": int(words[0]) if words and words[0].isdigit() else 30}
+    if verb == "recall" and len(words) > 2:
+        spots = [parse_spot(word) for word in words[:3]]
+        if any("id" not in spot for spot in spots[1:]):
+            raise ValueError("Use element numbers for the buttons, such as recall 12 14 15 or recall 400,300 14 15")
+        return {"do": "recall", **spots[0], "known": spots[1]["id"], "new": spots[2]["id"], "count": int(words[3]) if len(words) > 3 and words[3].isdigit() else 500}
+    if verb == "react" and len(words) > 2:
+        cue, how = words[1].lower(), words[2].lower()
+        cue, more = reflex.ALSO.get(cue, cue), words[4:] if how == "key" else words[3:]
+        if cue not in reflex.CUES or how not in ("click", "key") or how == "key" and len(words) < 4:
+            raise ValueError(f"Write it like: react 12 green click 5, or react any change key space. It can watch for {', '.join(reflex.CUES)}")
+        return {"do": "react", **({} if words[0].lower() == "any" else parse_spot(words[0])), "cue": cue, "text": words[3] if how == "key" else "", "count": int(more[0]) if more and more[0].isdigit() else 1}
     if verb == "picture" and rest.startswith("<"):
         return {"do": "picture", "text": rest}
     if verb == "wait":
@@ -332,6 +347,23 @@ def gap(one, other):
 def inside(inner, outer):
     x, y = (inner[0] + inner[2]) // 2, (inner[1] + inner[3]) // 2
     return outer[0] <= x <= outer[2] and outer[1] <= y <= outer[3]
+
+
+def in_order(found):
+    best = []
+    for shape, value in ((r"\d{1,3}", int), (r"[A-Z]", ord)):
+        marks = [e for e in found if re.fullmatch(shape, e.name)]
+        for one in marks:
+            alike, run = {}, []
+            for e in marks:
+                if abs((e.rect[3] - e.rect[1]) - (one.rect[3] - one.rect[1])) <= 4:
+                    alike.setdefault(value(e.name), e)
+            at = value(one.name)
+            while at in alike:
+                run.append(alike[at])
+                at += 1
+            best = max(best, run, key=len)
+    return best if len(best) > 2 else []
 
 
 def without_echoes(found):
@@ -452,7 +484,8 @@ class PC:
         self.tool, self.early, self.typed, self.agreed, self.only_watching, self.wrote, self.boxed_at = "", None, {}, set(), False, (0, "", 0.0), -1e9
         self.alerts, self.memory, self.mem, self.watch, self.unwatch = None, None, None, lambda found: None, lambda found: None
         self.journal, self.note, self.opened = [], history.Note(""), {}
-        self.turned, self.pressed, self.remarks = {}, set(), []
+        self.turned, self.pressed, self.remarks, self.past = {}, set(), [], set()
+        self.faces = reflex.Faces()
         self.shield, self.sites, self.kit = shield.Shield(), {}, kit.Kit(self)
         self.request, self.log = "", lambda *_: None
         self.forget()
@@ -628,7 +661,7 @@ class PC:
         self.turned, self.remarks = {}, []
         if again and self.alive(self.hwnd):
             return
-        self.typed = {}
+        self.typed, self.past = {}, set()
         self.hwnd = now = self.front()
         if now and win32process.GetWindowThreadProcessId(now)[1] != os.getpid():
             return
@@ -716,7 +749,7 @@ class PC:
             return f"Using {action['name']} on {text.partition('|')[0].strip()}" if text else f"Using {action['name']}"
         if kind == "switch":
             return switches.DOING[action["what"], action["on"]]
-        return {"open": f"Opening {text}", "focus": f"Switching to {text}", "move": f"Moving {text} to the {action.get('to')} monitor", "type": f"Typing {text}", "key": f"Pressing {text}", "scroll": "Scrolling", "drag": "Dragging", "picture": "Drawing", "chase": "Hitting targets", "echo": "Watching the pattern", "typealong": "Typing what the page shows", "wait": "Waiting", "draw": "Pointing it out", "at": "Setting a reminder", "when": "Keeping an eye on it", "remember": "Remembering that", "forget": "Forgetting that", "send": "Sending it", "bar": "Moving my box"}[kind]
+        return {"open": f"Opening {text}", "focus": f"Switching to {text}", "move": f"Moving {text} to the {action.get('to')} monitor", "type": f"Typing {text}", "key": f"Pressing {text}", "scroll": "Scrolling", "drag": "Dragging", "picture": "Drawing", "chase": "Hitting targets", "react": "Watching for the signal", "recall": "Remembering what came up", "repeat": "Remembering what shows", "order": "Clicking them in order", "echo": "Watching the pattern", "typealong": "Typing what the page shows", "wait": "Waiting", "draw": "Pointing it out", "at": "Setting a reminder", "when": "Keeping an eye on it", "remember": "Remembering that", "forget": "Forgetting that", "send": "Sending it", "bar": "Moving my box"}[kind]
 
     def follow(self):
         now, open_still = self.front(), self.alive(self.hwnd)
@@ -1198,6 +1231,9 @@ class PC:
             around = [e for e in self.scan().values() if e.kind not in FLAT and inside((*spot, *spot), e.rect)]
             best = min(around, key=lambda e: (e.rect[2] - e.rect[0]) * (e.rect[3] - e.rect[1]), default=None)
             return (spot, best.item, best.kind, best.name) if best else self.read_spot(spot)
+        return self.named_at(spot) or self.read_spot(spot)
+
+    def named_at(self, spot):
         api = auto.uiautomation._AutomationClient.instance().IUIAutomation
         try:
             item = api.ElementFromPoint(wintypes.POINT(*spot))
@@ -1208,7 +1244,7 @@ class PC:
                 item = api.ControlViewWalker.GetParentElement(item)
         except Exception:
             pass
-        return self.read_spot(spot)
+        return None
 
     def settle_on(self, spot):
         if exe_of(self.hwnd) in UNDOABLE | {"resolve.exe", "acad.exe", "blender.exe"} or self.whole:
@@ -1542,18 +1578,25 @@ class PC:
             raise RuntimeError("No tiles lit up")
 
     def watch_tiles(self, grab, board, last):
-        order, on, dark = [], set(), 0
-        began = changed = looked = time.monotonic()
+        order, on, dark, other = [], set(), 0, 0
+        began = changed = looked = there = time.monotonic()
+        if board and last is not None:
+            on = set(board.lit(grab(board.area())))
         while (now := time.monotonic()) - began < 180:
             self.check()
-            if not board or not order and now - looked > 2:
+            if not board or now - looked > 0.15:
                 found, looked = reflex.Board(grab()), now
-                if board and not found.tiles or now - began > 6:
+                there = now if found.tiles else there
+                if not order and (board and now - there > 2 or now - began > 6):
                     break
-                if not found.tiles:
+                if not found.tiles and not order:
                     self.pause(0.02)
                     continue
-                board, on = found, set()
+                before, other = other, len(found.tiles)
+                if board and other == len(board.tiles):
+                    board.tiles = found.tiles
+                elif other and (not order or other == before):
+                    board, on, order = found, set(), []
             was, on = on, board.lit(grab(board.area()))
             if last is not None and last not in on and now - began > 0.3:
                 last = None
@@ -1609,6 +1652,231 @@ class PC:
                 hits, clicked, clicked_at, seen = hits + 1, spot, time.monotonic(), time.monotonic()
         if not hits:
             raise RuntimeError("No target like that is showing")
+
+    def own_boxes(self, within):
+        found = []
+
+        def look(hwnd, _):
+            if win32gui.IsWindowVisible(hwnd) and not self.foreign(hwnd):
+                left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+                if not win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE) & win32con.WS_EX_TRANSPARENT:
+                    found.append((left - within[0], top - within[1], right - within[0], bottom - within[1]))
+        win32gui.EnumWindows(look, None)
+        return found
+
+    def watched_box(self, action, spot, edge):
+        around = self.element(action).rect if action.get("id") is not None else (spot[0] - 30, spot[1] - 30, spot[0] + 30, spot[1] + 30)
+        left, top, right, bottom = max(around[0], spot[0] - 60, edge[0]), max(around[1], spot[1] - 60, edge[1]), min(around[2], spot[0] + 60, edge[2]), min(around[3], spot[1] + 60, edge[3])
+        if right - left < 3 or bottom - top < 3:
+            raise ValueError("That spot isn't on the screen")
+        return left, top, right, bottom
+
+    def weigh_reaction(self, name, combo, owner):
+        exe, title = exe_of(owner), win32gui.GetWindowText(owner)
+        if combo:
+            self.refuse("You didn't ask for a command to be run" if exe in TERMINALS else "")
+            self.shield_key(combo, owner)
+            if risk_of_keys(combo, exe, title):
+                self.approve(f"Press {combo.title()} at the signal in {title[:60]}")
+            return
+        risk = risk_of_click(name, exe, "button")
+        self.refuse(self.shield.click(name, "button", risk))
+        if risk:
+            self.approve(f"Click \"{name[:80]}\" at the signal in {title[:60]}")
+
+    def do_react(self, action):
+        anywhere, cue, combo = action.get("id") is None and "x" not in action, action["cue"], normal_combo(action["text"]) if action["text"] else ""
+        spot, _, _, name = (None, None, "", "") if anywhere else self.target(action)
+        owner, codes = self.guard(), parse_keys(combo) if combo else []
+        if self.front() != owner and (anywhere or combo and not self.in_use()) or spot and self.covered(spot):
+            self.raise_window(owner)
+            self.pause(0.2)
+        hwnd = 0
+        if spot:
+            hwnd, owner = self.window_at(spot)
+        self.weigh_reaction(name, combo, owner)
+        edge, screen = win32gui.GetWindowRect(owner), monitors.info_of(owner)["Monitor"]
+        edge = max(edge[0], screen[0]), max(edge[1], screen[1]), min(edge[2], screen[2]), min(edge[3], screen[3])
+        box = edge if anywhere else self.watched_box(action, spot, edge)
+        rest = (edge[0] + 40, edge[3] - 40) if anywhere else (box[2] + 40, box[3] + 40)
+        self.pause(self.travel(rest))
+        eye = reflex.AnyCue(cue, self.own_boxes(box)) if anywhere else reflex.SpotCue(cue)
+        part = {"left": box[0], "top": box[1], "width": box[2] - box[0], "height": box[3] - box[1]}
+
+        def answer(at, target):
+            if combo:
+                self.press(codes)
+            else:
+                self.post_click(target, at, "left", 1)
+
+        hits, began = 0, time.monotonic()
+        seen = began
+        with mss.MSS() as grabber:
+            while hits < action["count"]:
+                self.check()
+                now = time.monotonic()
+                if now - seen > 60 or now - began > 600 or not self.alive(owner):
+                    break
+                told = eye.see(np.frombuffer(grabber.grab(part).bgra, np.uint8).reshape(part["height"], part["width"], 4), now)
+                if told == "act":
+                    if anywhere and not combo:
+                        spot = box[0] + eye.spot[0], box[1] + eye.spot[1]
+                        hwnd, top = self.window_at(spot)
+                        if top != owner:
+                            break
+                        self.weigh_reaction((self.named_at(spot) or ("",))[-1], "", owner)
+                    answer(spot, hwnd)
+                    hits, seen = hits + 1, time.monotonic()
+                    self.show("press", spot or rest)
+                    self.show("act", f"Reacted {hits} time{'s' * (hits > 1)}")
+                elif told == "next":
+                    self.weigh_reaction((self.named_at(spot) or ("",))[-1], combo, owner)
+                    answer(spot, hwnd)
+                    seen = time.monotonic()
+                else:
+                    time.sleep(0.001)
+        signal = "changed" if cue == "change" else f"turned {cue}"
+        if not hits:
+            raise RuntimeError(f"Nothing {signal} there in {round(time.monotonic() - began)} seconds. It may need to be started first")
+        if hits < action["count"]:
+            self.remarks.append(f"Reacted {hits} of {action['count']} times, then nothing {signal} again.")
+        self.follow()
+
+    def in_place_of(self, was, found, others):
+        off = lambda e: min(abs(e.rect[0] - was.rect[0]), abs(e.rect[0] + e.rect[2] - was.rect[0] - was.rect[2]) // 2) + abs(e.rect[1] + e.rect[3] - was.rect[1] - was.rect[3]) // 2
+        close = [e for e in found if e.kind == was.kind and e.name and e.name not in others and off(e) < 60]
+        return min(close, key=off, default=None)
+
+    def face_at(self, spot):
+        with mss.MSS() as grabber:
+            return self.faces.name(np.frombuffer(grabber.grab({"left": spot[0] - 48, "top": spot[1] - 48, "width": 96, "height": 96}).bgra, np.uint8).reshape(96, 96, 4))
+
+    def press_now(self, button):
+        at, users = ((button.rect[0] + button.rect[2]) // 2, (button.rect[1] + button.rect[3]) // 2), self.front()
+        self.show("cursor", (at, 0.05, True))
+        self.pointer = at
+        if not button.item or not self.use(button.item, "button", 1):
+            self.post_click(self.window_at(at)[0], at, "left", 1)
+        self.show("press", at)
+        self.hand_back(users)
+
+    def onward(self, found, owner, there):
+        button = next((e for e in found if e.kind == "button" and GO_ON.fullmatch(e.name) and (e.name, e.rect) not in there), None)
+        if button:
+            there.add((button.name, button.rect))
+            self.weigh_reaction(button.name, "", owner)
+            self.press_now(button)
+            self.pause(0.1)
+        return bool(button)
+
+    def do_repeat(self, action):
+        owner, held, count, sent, there = self.guard(), {}, 0, 0.0, None
+        moved = began = time.monotonic()
+        while count < action["count"] and time.monotonic() - moved < 60:
+            self.check()
+            found = {self.number(key): e for key, e in self.scan(owner).items()}
+            now = {(e.name, e.rect) for e in found.values()}
+            there = now if there is None else there & now
+            shown = {e.name: e for e in found.values() if e.kind in SAYING and e.name}
+            box = next((n for n, e in found.items() if e.kind == "edit" and not shield.ADDRESS_BAR.search(e.name) and not shield.SEARCH_BOX.search(e.name)), None)
+            gone = [e for name, e in held.items() if name not in shown] if box else []
+            if gone:
+                answer = max(gone, key=lambda e: e.rect[3] - e.rect[1]).name
+                self.elements = found
+                self.do_fill({"do": "fill", "id": box, "text": answer})
+                self.do_key({"do": "key", "text": "enter"})
+                held, count, sent = {}, count + 1, time.monotonic()
+                moved = sent
+                self.show("act", f"Remembered {count}")
+            elif box:
+                if sent and found[box].value and time.monotonic() - sent > 1.5:
+                    raise RuntimeError(f"Typed {found[box].value[:60]}, but enter didn't hand it in")
+                if not held and not sent and time.monotonic() - began > 6:
+                    raise RuntimeError("The answer box was already up, so what showed went by before I looked. Start it again in the same call")
+                self.pause(0.03)
+            elif self.onward(found.values(), owner, there):
+                held, moved = {}, time.monotonic()
+            else:
+                moved = moved if shown.keys() == held.keys() else time.monotonic()
+                held = shown
+                self.pause(0.03)
+        if not count:
+            raise RuntimeError("Nothing showed and then went away here")
+        self.told = {}
+        self.remarks.append(f"Wrote back {count}.")
+
+    def do_order(self, action):
+        owner, count, last, steady, there = self.guard(), 0, None, None, None
+        self.weigh_reaction("1", "", owner)
+        moved = time.monotonic()
+        while count < action["count"] and time.monotonic() - moved < 8:
+            self.check()
+            found = self.scan(owner)
+            found = [*found.values(), *self.unlabelled(found).values()]
+            now = {(e.name, e.rect) for e in found}
+            there = now if there is None else there & now
+            row = in_order(found)
+            board = [(e.name, e.rect) for e in row]
+            if board and board == steady and board != last:
+                for element in row:
+                    spot = (element.rect[0] + element.rect[2]) // 2, (element.rect[1] + element.rect[3]) // 2
+                    hwnd, top = self.window_at(spot)
+                    if top != owner:
+                        raise RuntimeError("Another window is in the way")
+                    self.show("cursor", (spot, 0.03, True))
+                    self.pointer = spot
+                    self.post_click(hwnd, spot, "left", 1)
+                    self.pause(0.04)
+                count, last, moved = count + 1, board, time.monotonic()
+                self.show("act", f"Clicked {len(row)} in order")
+            elif not board and self.onward(found, owner, there):
+                last, moved = None, time.monotonic()
+            else:
+                last = last if board else None
+                self.pause(0.05)
+            steady = board
+        if not count:
+            raise RuntimeError("I can't see numbers or letters to click in order")
+        self.told = {}
+        self.remarks.append(f"Clicked {count} set{'s' * (count > 1)} in order.")
+
+    def do_recall(self, action):
+        known, new = (self.element({"id": action[key]}) for key in ("known", "new"))
+        shown = self.element(action) if action.get("id") is not None else None
+        spot = None if shown else self.point(action)
+        owner, names = self.guard(), {known.name, new.name}
+        for button in (known, new):
+            self.weigh_reaction(button.name, "", owner)
+        if spot and self.covered(spot):
+            self.raise_window(owner)
+            self.pause(0.2)
+        came, last, before, count, kinds = set(self.past), None, None, 0, {e.kind for e in (shown, known, new) if e}
+        self.faces = self.faces if self.past else reflex.Faces()
+        began = moved = time.monotonic()
+        while count < action["count"] and time.monotonic() - began < 1800:
+            self.check()
+            found = self.scan(owner)
+            found = [*found.values(), *(self.unlabelled(found).values() if "word" in kinds else ())]
+            now, buttons = self.face_at(spot) if spot else getattr(self.in_place_of(shown, found, names), "name", ""), [next((e for e in found if (e.kind, e.name) == (b.kind, b.name)), None) for b in (known, new)]
+            words = sorted(e.name for e in found)
+            if not now or not all(buttons) or now == last and words == before:
+                if time.monotonic() - moved > 2.5:
+                    break
+                self.pause(0.03)
+                continue
+            if now == last and time.monotonic() - moved < 1.2:
+                self.pause(0.03)
+                continue
+            button = buttons[0 if now in came else 1]
+            came.add(now)
+            self.press_now(button)
+            count, last, before, moved = count + 1, now, words, time.monotonic()
+            self.show("act", f"Remembering, {len(came)} so far")
+        if not count:
+            raise RuntimeError("Nothing to answer is showing there")
+        self.past = came if count >= action["count"] else set()
+        self.told = {}
+        self.remarks.append(f"Answered {count}.")
 
     def do_picture(self, action):
         hwnd = self.guard()
@@ -1710,12 +1978,23 @@ class PC:
             win32gui.PostMessage(hwnd, 0x20A, (delta & 0xFFFF) << 16 | flags, (spot[1] & 0xFFFF) << 16 | (spot[0] & 0xFFFF))
         self.pause(0.1)
 
+    def await_focus(self, item):
+        until = time.monotonic() + 0.4
+        while item and self.front() == self.hwnd and time.monotonic() < until:
+            try:
+                if item.CurrentHasKeyboardFocus:
+                    return
+            except Exception:
+                return
+            self.pause(0.02)
+
     def do_fill(self, action):
-        _, _, _, field = self.target(action)
+        _, item, _, field = self.target(action)
         self.weigh_text(action["text"], self.guard(), field or None)
         if self.set_value(action):
             return
         self.do_click({key: value for key, value in action.items() if key in ("id", "x", "y")})
+        self.await_focus(item)
         self.guard()
         self.press([17, 65])
         self.typed.pop(self.hwnd, None)
@@ -2244,6 +2523,9 @@ class PC:
             if old != element[:4]:
                 fresh.append((number, element))
         gone = [self.numbers[key] for key in before if key not in found] if same else []
+        again = self.past & {e.name for _, e in fresh} if same else set()
+        if same:
+            self.past |= {old[1] for old in before.values() if old[0] in SAYING and old[1]} - {e.name for e in found.values()}
         self.moved = not same or bool(fresh or gone)
         self.extra = self.extra if same and not self.moved else {}
         self.elements.update({self.number(key): element for key, element in self.extra.items()})
@@ -2251,7 +2533,7 @@ class PC:
         if others != self.told_others:
             lines.append("Other windows: " + ("; ".join(others) or "none"))
             self.told_others = others
-        lines += self.report(pairs, fresh, gone, same)
+        lines += self.report(pairs, [(number, e._replace(state=f"{e.state} (shown before)") if e.kind in SAYING and e.name in again else e) for number, e in fresh], gone, same)
         if find:
             words = useful_words(find) or {find.lower().strip()}
             scores = [len(words & useful_words(f"{e.name} {e.value}")) or any(w in f"{e.name} {e.value}".lower() for w in words) * 0.5 for _, e in pairs]

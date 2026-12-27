@@ -103,3 +103,38 @@ def test_the_bar_says_when_it_is_put_away_and_opened(monkeypatch):
     bar.reopen()
     assert told == [True, False]
     bar.close()
+
+
+def test_after_minimizing_even_a_question_waits_for_the_listen_button(agent):
+    agent.put_down(True)
+    agent.put_down(False)
+    threading.Timer(0.1, agent.answer, ["Yes"]).start()
+    assert agent.confirm("Press Send") is True and not agent.voice.opened
+    agent.talk()
+    assert until(lambda: agent.hearing)
+    agent.off.set()
+    assert until(lambda: not agent.listening.is_set())
+    asking = threading.Thread(target=agent.confirm, args=("Press Send",), daemon=True)
+    opened = agent.voice.opened
+    asking.start()
+    assert until(lambda: agent.voice.opened > opened)
+    agent.answer("No")
+    asking.join(2)
+
+
+def test_only_a_reminder_offers_ten_more_minutes(agent, monkeypatch):
+    from datetime import datetime
+    import alerts
+    shown = []
+    monkeypatch.setattr(agent, "show", lambda kind, data=None: shown.append((kind, data)))
+    monkeypatch.setattr(agent, "busy", lambda: False)
+    agent.fire("tell", "The build is done")
+    agent.fire("do", "open Notepad")
+    assert shown == [("news", "The build is done"), ("news", "Doing it now: open Notepad")] and agent.began == ["open Notepad"]
+    shown.clear()
+    monkeypatch.setattr("app.comtypes.CoInitializeEx", lambda *_: None)
+    due = [[{"kind": "tell", "text": "Call Sam", "late": False, "at": datetime.now()}]]
+    monkeypatch.setattr(agent.alerts, "due", lambda: due.pop() if due else (_ for _ in ()).throw(SystemExit))
+    with pytest.raises(SystemExit):
+        agent.keep_time()
+    assert shown == [("alarm", "Call Sam")]

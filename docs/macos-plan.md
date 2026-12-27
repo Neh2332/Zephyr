@@ -132,7 +132,7 @@ Claude and the instant commands keep saying keys the Windows way, and the Mac fi
 | Zephyr never clicks a macOS permission window | new rule, blocked by the window's owner |
 | Undo and history (`history.py`) | shared. Closing an app it opened uses the close button and never forces it |
 | Files locked to your account | folder rights for the owner only |
-| API key | Keychain |
+| Claude sign-in | shared, through Claude Code |
 | Only Haiku 5.5 at low effort (`brain.py`) | shared, no change |
 
 ### Everything around it
@@ -234,7 +234,7 @@ The same scripted answers run on Windows too. If a Claude reply works there and 
 - Each download is a `.app` in a `.dmg`, one for Apple silicon and one for Intel. The Claude and speech parts come separately for each chip, so a single file for both is not possible.
 - Zephyr's own code sits outside the app, in its locked data folder, as it already does on Windows. The app itself then rarely changes, and macOS ties permissions to that unchanged app. Permissions should survive normal updates. This is to prove.
 - Without a paid Apple Developer account, people must allow Zephyr by hand in Privacy & Security the first time, and grant permissions again when the app itself changes. With an account, Apple checks the download and both problems go away. That is the owner's choice and is not needed to build or test.
-- As on Windows, the public version uses each person's own Claude API key.
+- As on Windows, each person uses their own Claude subscription through Claude Code.
 
 ## Order of work
 
@@ -262,7 +262,7 @@ Each stage ends with everything passing on both systems, a commit and a push.
 
 ## Checklist for a person with a Mac
 
-About 20 minutes, on macOS 27.3 or newer, with an API key:
+About 20 minutes, on macOS 27.3 or newer, with Claude Code signed in:
 
 1. Install, and go through every permission. Note anything confusing.
 2. Talk normally from half a metre away, with and without headphones.

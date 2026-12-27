@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Fixed speech never starting on a new install, because the check for missing models stopped the download
+- Reacts at once in anything that needs quick reflexes. Zephyr watches a spot or the whole window on your PC and clicks or presses a key when it changes or turns a color, for every round
+- Types back what showed for a moment, and clicks numbers or letters in order even after they hide, for every round
+- Remembers exactly what came up earlier in a task. Your PC keeps the list instead of Claude, so seen-or-new games are no longer guesswork
+- Repeats tiles that light up all at once, also when the board grows, and never mistakes its own clicks for the next pattern
+- The "10 more minutes" card shows only for reminders, alarms and timers you set. Other news is a short note that goes away
+- Works with your Claude subscription through Claude Code, so no API key is needed
+- Damaged, odd or locked files get a plain message, and one bad file no longer stops the rest
+- Renaming and moving never replace a file, and spreadsheets keep text such as long numbers as it was
+- Filling a form reads every box back, tries a missed one again and tells you what is still wrong
 - Zephyr stops if any model other than Claude Haiku 5.5 answers
 - The first part of a longer request starts while you are still talking, and is taken back if you change your mind
 - Several simple things in one request, such as "open Notepad and open Calculator", run without Claude
@@ -32,5 +42,4 @@ The first public version.
 - Speech is understood on your PC
 - Calls, masterminding, reminders, memory, history and undo
 - A guard that checks each step against what you asked
-- Uses your own Claude API key
 - Updates only from releases

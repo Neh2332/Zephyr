@@ -845,6 +845,8 @@ class SettingsWindow(QWidget):
         self.account = self.row(column, "Claude", "Connecting to Claude", self.sign_button)
         self.sign_button.hide()
         if self.settings["claude"] == "plan":
+            column.addWidget(self.words("Zephyr works with your Claude subscription, through the Claude Code sign-in on this PC. To change accounts, sign in again in Claude Code."))
+            column.addSpacing(12)
             return
         self.key_field = QLineEdit()
         self.key_field.setObjectName("field")

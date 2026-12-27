@@ -72,7 +72,7 @@ class Agent:
         self.voice, self.task, self.last_esc, self.about = None, None, 0.0, ""
         self.newer, self.updating = False, threading.Lock()
         self.listening, self.off, self.hearing = threading.Event(), threading.Event(), False
-        self.asleep, self.ear_off, self.app_names = False, threading.Event(), []
+        self.asleep, self.shut, self.ear_off, self.app_names = False, False, threading.Event(), []
         self.waiting, self.lining_up, self.last_reply = deque(maxlen=5), threading.RLock(), ""
         self.question, self.answered, self.reply, self.deciding = threading.Event(), threading.Event(), "", False
         self.asking, self.testing, self.asked_at = threading.Lock(), False, 0.0
@@ -237,7 +237,7 @@ class Agent:
             try:
                 for alert in self.alerts.due():
                     late = f"{alert['text']} (was {alerts.spell(alert['at'])})" if alert["late"] else alert["text"]
-                    self.fire(alert["kind"], alert["text"] if alert["kind"] == "do" else late)
+                    self.fire(alert["kind"], alert["text"] if alert["kind"] == "do" else late, "alarm")
                 if self.watches and time.monotonic() - looked_at > 1.5:
                     client = client or auto.uiautomation._AutomationClient()
                     seen = {}
@@ -258,11 +258,11 @@ class Agent:
                 time.sleep(5)
             time.sleep(0.25)
 
-    def fire(self, kind, text):
+    def fire(self, kind, text, card="news"):
         if kind == "tell":
-            self.show("alarm", text)
+            self.show(card, text)
             return
-        self.show("alarm", f"Doing it now: {text}")
+        self.show("news", f"Doing it now: {text}")
         with self.lining_up:
             if self.busy():
                 self.waiting.append(text)
@@ -520,6 +520,7 @@ class Agent:
         self.asleep = on
         if not on:
             return
+        self.shut = True
         self.ear_off.set()
         if self.call:
             self.mic_for_call = True
@@ -530,6 +531,7 @@ class Agent:
     def talk(self):
         if self.testing or self.asleep:
             return
+        self.shut = False
         if self.hearing:
             self.stop_listening()
         elif not self.voice:
@@ -840,7 +842,7 @@ class Agent:
             self.signals.ask.emit(question, options, detail)
             ear = None
             self.ear_off.clear()
-            if self.deciding and self.voice and not self.asleep and not self.listening.is_set():
+            if self.deciding and self.voice and not self.asleep and not self.shut and not self.listening.is_set():
                 self.listening.set()
                 ear = threading.Thread(target=self.hear_answer, daemon=True)
                 ear.start()
@@ -1108,6 +1110,9 @@ class Interface:
             self.window.open("History")
         elif kind == "putback":
             self.carry_bar(lambda: bar.put(data))
+        elif kind == "news":
+            self.chime()
+            bar.notice(data)
         elif kind == "alarm":
             self.last_alarm = data
             self.chime()

@@ -323,7 +323,7 @@ class Fake(pc.PC):
     def nothing(self, action):
         pass
 
-    do_drag = do_move = do_picture = do_chase = do_echo = do_typealong = nothing
+    do_drag = do_move = do_picture = do_chase = do_react = do_recall = do_repeat = do_order = do_echo = do_typealong = nothing
 
     def read_page(self):
         return [{"type": "text", "text": "\n".join(w[1] for w in self.world.widgets() if w[0] == "text")}]

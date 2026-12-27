@@ -13,7 +13,7 @@ uv sync
 uv run pytest
 ```
 
-The tests never call Claude, so they cost nothing. `tools/bench.py` does, and Anthropic bills your key for it.
+The tests never call Claude, so they cost nothing. `tools/bench.py` does, and that counts toward your Claude plan.
 
 ## Changes
 

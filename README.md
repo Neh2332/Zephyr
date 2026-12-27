@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>A voice agent for Windows with its own mouse pointer.</b><br>
-  Speech is understood on your PC. Claude Haiku 5.5 does the thinking, with your own API key.
+  Speech is understood on your PC. Claude Haiku 5.5 does the thinking, on your Claude subscription. No API key needed.
 </p>
 
 <p align="center">
@@ -38,7 +38,7 @@ Tap **Right Ctrl** and talk. An orange pointer opens apps, clicks and types whil
 
 ## Get started
 
-You need Windows 10 or 11, [Git](https://git-scm.com/), a [Claude API key](https://platform.claude.com/) and [uv](https://docs.astral.sh/uv/). A graphics card with about 2 GB of free memory is best for the more accurate speech setting.
+You need Windows 10 or 11, [Git](https://git-scm.com/), [Claude Code](https://code.claude.com/docs/en/setup) signed in with a paid Claude plan, and [uv](https://docs.astral.sh/uv/). A graphics card with about 2 GB of free memory is best for the more accurate speech setting.
 
 ```powershell
 git clone https://github.com/Neh2332/Zephyr
@@ -47,9 +47,9 @@ uv sync
 .venv\Scripts\python.exe update.py
 ```
 
-This builds Zephyr, installs it with a Start menu shortcut and opens it. The first start downloads the speech models, about 2.4 GB. Then Settings opens so you can paste your API key.
+This builds Zephyr, installs it with a Start menu shortcut and opens it. The first start downloads the speech models, about 2.4 GB. If Claude Code isn't signed in yet, Settings opens and says so.
 
-Anthropic bills your key for what Zephyr uses. Set a spending limit in the Claude Console first.
+**You don't need an API key.** Zephyr works with your Claude subscription, through the Claude Code sign-in on your PC. What it does counts toward your plan's limits, and it stops before paid credits would be used.
 
 | Control | What it does |
 | --- | --- |
@@ -83,7 +83,7 @@ Anthropic bills your key for what Zephyr uses. Set a spending limit in the Claud
 | **Print, scan and codes** | "Print the quote" · "Read this QR code" |
 | **Commands and app scripts** | "Run the command git status" · "Use a script to export every layer in Photoshop" (you see and approve each one) |
 | **Drawing** | "Draw me a 3D chessboard in Paint" |
-| **Reaction games** | "Do the aim trainer" · "Do the sequence memory test" |
+| **Reaction games** | "Do the reaction test" · "Click as soon as it turns green" · "Press space whenever something pops up" · "Do the aim trainer" · "Do the sequence memory test" · "Do the verbal memory test" · "Click the numbers in order" · "Remember each number and type it back" |
 
 <table>
   <tr>
@@ -172,7 +172,7 @@ Under **Voice**, pick the language you speak and list names and job words Zephyr
 - It only opens files in your Desktop, Documents, Downloads, Pictures, Videos, Music and OneDrive folders. It makes new files instead of changing yours, and leaves out files that look like sign-ins or keys.
 - Usage statistics and crash reports, which Claude's engine normally sends to outside logging services, are turned off.
 - It only ever uses Claude Haiku 5.5 at low effort, and stops if another model answers.
-- It uses only the API key you paste. The key is kept in Windows Credential Manager and only goes to Anthropic. Keys in your environment are ignored.
+- It uses the Claude Code sign-in on your PC. You sign in with Anthropic's own app, and Zephyr never asks for your Claude password. API keys in your environment are ignored, so they can't be billed by accident.
 - It won't save passwords, codes or card numbers to memory, and hides requests that mention them in the history.
 - The history keeps the last 30 days, up to 200 tasks. You can clear it at any time.
 - Everything it keeps is in `%LOCALAPPDATA%\Zephyr`. That folder and the program are locked to your Windows account.
@@ -216,7 +216,7 @@ Apps named early in a longer request open while you talk. Claude is called only 
 zephyr/               the app
   app.py              ties everything together
   voice.py            microphone, end of speech, speech to text
-  brain.py            Claude, its one tool and which key pays
+  brain.py            Claude, its one tool and which plan pays
   commands.py         requests that run without Claude
   intent.py           tells requests from talk with other people
   tone.py             notes how a voice sounds, as numbers
@@ -266,7 +266,7 @@ update.py             builds, installs and updates the app
 | `uv run pytest` | Runs the tests |
 | `.venv\Scripts\python.exe update.py` | Tests, updates and restarts the installed app. If the new version doesn't start, the old one comes back |
 | `uv run --with scikit-learn python tools\teach_intent.py <folder>` | Downloads the public data into the folder, teaches `intent.py` again and prints how well it does. Never uses Claude |
-| `.venv\Scripts\python.exe tools\bench.py 2` | Runs the simulated tasks twice and prints times and tokens. Uses your API key |
+| `.venv\Scripts\python.exe tools\bench.py 2` | Runs the simulated tasks twice and prints times and tokens. Counts toward your Claude plan |
 
 The installed app looks for a new release every half hour without using Claude. When there is one, press **Update** in settings or the tray menu, or say "update yourself". It works in its own copy of the code, so it never touches this folder.
 

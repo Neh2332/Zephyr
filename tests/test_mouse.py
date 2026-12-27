@@ -146,3 +146,170 @@ def test_every_key_in_a_tip_is_one_zephyr_can_press():
     for _, text in skills.APPS.values():
         for combo in re.findall(r"\b(?:ctrl|shift|alt)\+[\w+]+", text):
             assert pc.parse_keys(combo)
+
+
+RED, GREEN, BLUE = (54, 38, 206), (106, 219, 75), (209, 135, 43)
+
+
+def flat_frame(color, size=(60, 60)):
+    import numpy as np
+    return np.full((*size, 3), color, np.uint8)
+
+
+def watch(eye, *scenes):
+    told, now = [], 0.0
+    for color, seconds in scenes:
+        for _ in range(round(seconds / 0.01)):
+            now += 0.01
+            if said := eye.see(flat_frame(color), now):
+                told.append((said, round(now, 2)))
+    return told
+
+
+@pytest.mark.parametrize("cue", ["green", "change"])
+def test_a_signal_is_answered_on_the_first_frame_and_screens_between_rounds_are_passed(cue):
+    import reflex
+    eye = reflex.SpotCue(cue)
+    told = watch(eye, (RED, 2), (GREEN, 0.05), (BLUE, 1), (RED, 3), (GREEN, 0.05), (RED, 2), (GREEN, 0.05))
+    assert [said for said, _ in told] == ["act", "next", "act", "act"] and told[0][1] == 2.01 and told[2][1] == 6.06
+
+
+def test_other_colors_are_never_taken_for_the_signal():
+    import reflex
+    assert watch(reflex.SpotCue("green"), (BLUE, 1), (RED, 2), ((0, 200, 255), 1), ((200, 200, 200), 1)) == []
+
+
+def test_something_new_is_found_anywhere_but_what_was_there_is_not():
+    import reflex
+    eye, frame = reflex.AnyCue("red", [(0, 0, 90, 90)]), flat_frame((255, 255, 255), (600, 900))
+    frame[500:560, 700:800] = RED
+    assert eye.see(frame, 0) == ""
+    frame = frame.copy()
+    frame[10:60, 10:60] = RED
+    assert eye.see(frame, 0.01) == ""
+    frame = frame.copy()
+    frame[200:240, 300:340] = RED
+    assert eye.see(frame, 0.02) == "act" and abs(eye.spot[0] - 320) < 6 and abs(eye.spot[1] - 220) < 6
+    assert eye.see(frame, 0.03) == ""
+
+
+def test_the_react_step_is_read():
+    assert parse_step("react 12 green click 5") == {"do": "react", "id": 12, "cue": "green", "text": "", "count": 5}
+    assert parse_step("react 40,50 grey key space 3") == {"do": "react", "x": 40, "y": 50, "cue": "gray", "text": "space", "count": 3}
+    assert parse_step("react any change click") == {"do": "react", "cue": "change", "text": "", "count": 1}
+    for wrong in ("react 12 shiny click", "react 12 green", "react 12 green key"):
+        with pytest.raises(ValueError):
+            parse_step(wrong)
+
+
+def test_a_risky_button_is_still_asked_about_before_reacting(monkeypatch):
+    import pc
+    asked = []
+    made = pc.PC(lambda *_: None, lambda what, detail="": asked.append(what))
+    made.shield.begin("click buy now as soon as it turns green")
+    monkeypatch.setattr(pc, "exe_of", lambda _: "firefox.exe")
+    with pytest.raises(PermissionError):
+        made.weigh_reaction("Buy now", "", 0)
+    assert len(asked) == 1
+
+
+def test_words_that_came_up_are_remembered_exactly(monkeypatch):
+    import random
+    import pc
+    made, told = pc.PC(lambda *_: None, lambda *_: True), []
+    pool, dice = [f"word{n}" for n in range(60)], random.Random(4)
+    order = [dice.choice(pool) for _ in range(300)]
+
+    def scan(*_):
+        at = len(told)
+        texts = [("text", f"Score {at}", (0, 0, 90, 20)), *([("text", order[at], (400, 200, 500, 240)), ("button", "SEEN", (380, 300, 440, 330)), ("button", "NEW", (460, 300, 520, 330))] if at < len(order) else [("text", "Game over", (400, 60, 500, 90))])]
+        return {n: pc.Element(kind, name, "", "", rect, name) for n, (kind, name, rect) in enumerate(texts)}
+    clock = iter(range(10**6))
+    monkeypatch.setattr(pc.time, "monotonic", lambda: next(clock) * 0.2)
+    for name, value in {"scan": scan, "guard": lambda: 1, "front": lambda: 1, "weigh_reaction": lambda *_: None, "hand_back": lambda _: None, "pause": lambda _: None, "use": lambda item, *_: told.append(item) or True}.items():
+        monkeypatch.setattr(made, name, value)
+    made.elements = scan()
+    made.do_recall(parse_step("recall 1 2 3"))
+    assert told == ["SEEN" if word in order[:at] else "NEW" for at, word in enumerate(order)]
+    assert made.remarks == ["Answered 300."] and not made.past
+
+
+def test_text_that_returns_is_marked(monkeypatch):
+    import pc
+    made, words = pc.PC(lambda *_: None, lambda *_: True), []
+    monkeypatch.setattr(made, "scan", lambda *_: {**{n: pc.Element("button", f"B{n}", "", "", (n, 0, n + 9, 9), None) for n in range(12)}, "w": pc.Element("text", words[-1], "", "", (0, 50, 90, 70), None)})
+    for name, value in {"others": lambda: [], "headline": lambda: "Window", "locked": lambda: False, "unlabelled": lambda _: {}, "saw": lambda _: None}.items():
+        monkeypatch.setattr(made, name, value)
+    seen = []
+    for word in ("apple", "pear", "plum", "apple"):
+        words.append(word)
+        seen.append("\n".join(made.read_elements()))
+    assert "(shown before)" not in "".join(seen[:3]) and "apple (shown before)" in seen[3]
+
+
+@pytest.mark.parametrize("said,which", [("do the verbal memory test", "recall"), ("have you seen it before or is it new", "recall"), ("do the reaction test", "react"), ("click as soon as it turns green", "react")])
+def test_quick_and_memory_tasks_get_one_hint(said, which):
+    told = set()
+    assert f"{which}" in skills.tip(said, "Window: Page", told) and which in told
+    assert not skills.tip(said, "Window: Page", told) and not skills.tip("open notepad", "Window: Page", set())
+
+
+def test_pictures_that_came_up_are_known_again():
+    import numpy as np
+    import reflex
+    made, faces = np.random.default_rng(3), reflex.Faces()
+    tiles = [np.kron(made.integers(0, 255, (4, 4, 3)), np.ones((24, 24, 1))).astype(np.uint8) for _ in range(12)]
+    order = [0, 1, 0, 2, 3, 1, *range(12), 5]
+    names = [(faces.name(tiles[at]), faces.name(np.clip(tiles[at].astype(int) + 2, 0, 255).astype(np.uint8)))[1] for at in order]
+    assert len(set(names)) == 12 and all((names[a] == names[b]) == (order[a] == order[b]) for a in range(len(order)) for b in range(len(order)))
+    assert faces.name(np.full((96, 96, 3), 200, np.uint8)) == faces.name(np.full((96, 96, 3), 200, np.uint8)) == ""
+
+
+def test_numbers_and_letters_are_put_in_order():
+    import pc
+    at = lambda name, x, tall=40: pc.Element("button", name, "", "", (x, 0, x + 40, tall), None)
+    found = [at("3", 0), at("1", 50), at("12", 400, 20), at("2", 100), at("4", 150), at("Go", 200), at("2", 300, 20)]
+    assert [e.name for e in pc.in_order(found)] == ["1", "2", "3", "4"]
+    assert [e.name for e in pc.in_order([at("C", 0), at("A", 50), at("B", 90)])] == ["A", "B", "C"]
+    assert pc.in_order([at("1", 0), at("2", 50)]) == []
+
+
+def test_only_a_new_button_moves_on_never_an_ad(monkeypatch):
+    import pc
+    made, pressed = pc.PC(lambda *_: None, lambda *_: True), []
+    for name, value in {"weigh_reaction": lambda *_: None, "press_now": pressed.append, "pause": lambda _: None}.items():
+        monkeypatch.setattr(made, name, value)
+    one = lambda kind, name, x: pc.Element(kind, name, "", "", (x, 0, x + 40, 20), None)
+    ad, link, real = one("button", "Continue", 0), one("link", "Next", 50), one("button", "Continue", 100)
+    assert not made.onward([ad, link], 1, {("Continue", ad.rect)}) and made.onward([ad, link, real], 1, {("Continue", ad.rect)})
+    assert pressed == [real]
+
+
+def test_what_showed_and_went_away_is_typed_back_every_round(monkeypatch):
+    import pc
+    made, typed, spot = pc.PC(lambda *_: None, lambda *_: True), [], {"n": 0, "ad": 0}
+    one = lambda kind, name, tall=20: pc.Element(kind, name, "", "", (0, 0, 90, tall), None)
+    numbers = ["7", "42", "905"]
+
+    def scan(*_):
+        level, page = divmod(spot["n"], 3)
+        if level >= len(numbers):
+            return {"t": one("text", "Finished")}
+        page = [[one("text", numbers[level], 80), one("text", "Get ready")], [one("edit", "Answer"), one("text", "What was it?")], [one("text", "Level done"), one("button", "NEXT")]][page]
+        spot["n"] += page[0].name == numbers[level] and spot["ad"] > 1
+        spot["ad"] += 1
+        return dict(enumerate(page + [one("button", "Continue", 33)] * (spot["ad"] > 1)))
+    clock = iter(range(10**6))
+    monkeypatch.setattr(pc.time, "monotonic", lambda: next(clock) * 0.2)
+
+    def step(it):
+        spot["n"] += getattr(it, "name", "") != "Continue"
+    for name, value in {"scan": scan, "guard": lambda: 1, "weigh_reaction": lambda *_: None, "pause": lambda _: None, "press_now": step, "do_fill": lambda action: typed.append(action["text"]), "do_key": step}.items():
+        monkeypatch.setattr(made, name, value)
+    made.do_repeat(parse_step("repeat"))
+    assert typed == numbers and made.remarks == ["Wrote back 3."]
+    monkeypatch.setattr(made, "scan", lambda *_: {"b": one("edit", "Answer")})
+    began = pc.time.monotonic()
+    with pytest.raises(RuntimeError, match="already up"):
+        made.do_repeat(parse_step("repeat"))
+    assert pc.time.monotonic() - began < 10

@@ -385,7 +385,7 @@ class Bar(QWidget):
             self.length.setText(f"{spent // 3600}:{spent % 3600 // 60:02}:{spent % 60:02}" if spent >= 3600 else f"{spent // 60}:{spent % 60:02}")
 
     def show_alarm(self, text):
-        self.alarms.append(text)
+        self.alarms += [text] if text not in self.alarms else []
         self.next_alarm()
 
     def next_alarm(self):

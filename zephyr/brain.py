@@ -50,7 +50,7 @@ PROMPT = """You are Zephyr. You control the user's Windows PC. They speak casual
 Work with `do`. Put every step you are sure of into one call, in order. Steps are plain strings:
 open Notepad | open https://example.com | open https://example.com in Firefox | open ms-settings:display | focus Inbox (part of a window title) | move Notepad to left (monitors: left, right, main, non-main, other. this or all also work as window. move Zephyr to left (side), middle or left monitor moves your box)
 click N (add right, middle or double) | fill N TEXT (replaces a field) | type TEXT (into the focused field) | key ctrl+s
-typealong FIRST WORDS (types out text the page shows, from those words on and as more appears, for typing tests) | chase X,Y (keeps clicking every target that looks like the one at X,Y as it appears, for aim trainers) | echo N (clicks start N, then watches tiles light up and clicks them back in order, every round, for memory games) | play | pause | full screen | exit full screen | mute | unmute (use these, never a click or key) | scroll 5 (down, -5 is up, add N to scroll inside it) | drag N N | wait SECONDS (only for slow pages, other steps already wait)
+typealong FIRST WORDS (types the text shown, for typing tests) | chase X,Y (clicks every target like the one at X,Y as it appears, for aim trainers) | echo N (clicks start N, then repeats the tiles that light up) | react N green click 5 (acts the instant N turns green, 5 times. Or X,Y or any, change, key space) | play | pause | full screen | exit full screen | mute | unmute (use these, never a click or key) | scroll 5 (down, -5 is up, add N to scroll inside it) | drag N N | wait SECONDS (only for slow pages, other steps already wait)
 picture <svg viewBox='0 0 1000 600'>...</svg> (for every drawing, replaces the Paint canvas. Single quotes, under 1500 characters, <pattern> for repeats, <g transform='matrix(a b c d e f)'> to tilt for 3D)
 read (whole text of the window, for emails, articles and long messages)
 at WHEN tell TEXT | at WHEN do REQUEST (a reminder, or a request to carry out then. WHEN is +10m, 17:30, 2026-12-28 09:00, daily 09:00, weekdays 09:00 or mon,thu 18:00)
@@ -316,7 +316,7 @@ class Brain:
         plan = str(account.get("subscriptionType") or "").removeprefix("Claude ").title()
         if account.get("apiProvider") != "firstParty" or wrong_payer(self.way, account.get("apiKeySource")) or (self.way == "plan" and not plan):
             await client.disconnect()
-            raise RuntimeError("Claude Code isn't signed in on this PC." if self.way == "plan" else "Claude didn't take your API key. Open Settings, Account and check it.")
+            raise RuntimeError("Claude Code isn't signed in on this PC. Install it, sign in with your Claude plan, then ask me again." if self.way == "plan" else "Claude didn't take your API key. Open Settings, Account and check it.")
         self.show("account", (f"Using the {plan} plan Claude Code is signed in to" if self.way == "plan" else "Using your API key", True))
         client.written_for, client.kept = written, kept
         return client

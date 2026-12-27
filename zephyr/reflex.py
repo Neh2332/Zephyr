@@ -2,6 +2,11 @@ import numpy as np
 
 STEP, CLOSE = 3, 26
 GLOW, DIM = 30, 18
+HUES = {"red": (345, 15), "orange": (15, 45), "yellow": (45, 70), "green": (70, 170), "blue": (170, 255), "purple": (255, 295), "pink": (295, 345)}
+ALSO = {"grey": "gray", "cyan": "blue", "teal": "blue", "violet": "purple", "magenta": "pink", "gold": "yellow", "lime": "green", "any": "change", "changes": "change"}
+CUES = (*HUES, "white", "black", "gray", "change")
+APART, SHARE, ENOUGH = 40, 0.35, 16
+STEADY, RESULT, STUCK = 0.15, 0.7, 1.5
 
 
 def like(frame, color):
@@ -9,19 +14,33 @@ def like(frame, color):
 
 
 def patches(mask):
-    left = set(zip(*(axis.tolist() for axis in np.nonzero(mask))))
-    while left:
-        edge = [left.pop()]
-        top, side = edge[0]
-        bottom, right = edge[0]
-        while edge:
-            y, x = edge.pop()
-            top, bottom, side, right = min(top, y), max(bottom, y), min(side, x), max(right, x)
-            for near in ((y + dy, x + dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)):
-                if near in left:
-                    left.remove(near)
-                    edge.append(near)
-        yield side * STEP, top * STEP, (right + 1) * STEP, (bottom + 1) * STEP
+    edges = np.diff(np.pad(mask, ((0, 0), (1, 1))).astype(np.int8), axis=1)
+    rows, starts = np.nonzero(edges == 1)
+    runs = list(zip(rows.tolist(), starts.tolist(), (np.nonzero(edges == -1)[1] - 1).tolist()))
+    boxes, home, above = [], [], 0
+
+    def top_of(run):
+        while home[run] != run:
+            home[run] = home[home[run]]
+            run = home[run]
+        return run
+
+    for run, (y, side, right) in enumerate(runs):
+        home.append(run)
+        boxes.append((side, y, right, y))
+        while above < run and (runs[above][0] < y - 1 or runs[above][0] == y - 1 and runs[above][2] < side - 1):
+            above += 1
+        near = above
+        while near < run and runs[near][0] == y - 1 and runs[near][1] <= right + 1:
+            one, other = top_of(near), top_of(run)
+            if one != other:
+                home[other] = one
+                boxes[one] = (*map(min, boxes[one][:2], boxes[other][:2]), *map(max, boxes[one][2:], boxes[other][2:]))
+            near += 1
+    for run in range(len(runs)):
+        if home[run] == run:
+            side, top, right, bottom = boxes[run]
+            yield side * STEP, top * STEP, (right + 1) * STEP, (bottom + 1) * STEP
 
 
 def learn(frame, spot):
@@ -55,7 +74,7 @@ def grid(frame):
             wide, tall = right - left, bottom - top
             if 36 <= wide <= 320 and 0.8 < wide / tall < 1.25:
                 found[-1].append((left, top, wide, tall))
-    return max(map(laid_out, found[:8]), key=len, default=[]) or laid_out(sum(found, []))
+    return max([*map(laid_out, found[:8]), laid_out(sum(found, []))], key=len)
 
 
 def laid_out(shapes):
@@ -101,3 +120,113 @@ class Board:
         apart = np.abs(change - np.median(change, axis=0)).max(axis=1)
         self.on = {number for number, much in enumerate(apart) if much > (DIM if number in self.on else GLOW)}
         return self.on
+
+
+def shade(frame, name):
+    blue, green, red = (frame[..., at].astype(np.int16) for at in range(3))
+    high, low = np.maximum(np.maximum(red, green), blue), np.minimum(np.minimum(red, green), blue)
+    spread = high - low
+    if name == "white":
+        return low > 215
+    if name == "black":
+        return high < 45
+    if name == "gray":
+        return (spread < 25) & (low >= 45) & (high <= 215)
+    vivid = (spread * 4 >= high) & (high > 50)
+    spread = np.maximum(spread, 1)
+    hue = np.where(high == red, (green - blue) / spread, np.where(high == green, 2 + (blue - red) / spread, 4 + (red - green) / spread)) * 60 % 360
+    first, last = HUES[name]
+    return vivid & ((hue >= first) & (hue < last) if first < last else (hue >= first) | (hue < last))
+
+
+def differs(one, other):
+    return np.abs(one.astype(np.int16) - other).max(axis=2) > APART
+
+
+class Steady:
+    def __init__(self):
+        self.last, self.since = None, 0.0
+
+    def held(self, frame, now):
+        if self.last is None or self.last.shape != frame.shape or differs(frame, self.last).sum() >= ENOUGH:
+            self.last, self.since = frame, now
+        return now - self.since
+
+
+class SpotCue:
+    def __init__(self, cue):
+        self.cue, self.rest, self.before, self.shown = cue, None, None, None
+        self.steady, self.gone, self.pressed = Steady(), False, False
+
+    def showing(self, frame):
+        if self.cue != "change":
+            return shade(frame, self.cue).mean() >= SHARE
+        return self.rest is not None and differs(frame, self.rest).mean() >= SHARE
+
+    def see(self, frame, now):
+        frame = frame[..., :3]
+        held, middle = self.steady.held(frame, now), np.median(frame.reshape(-1, 3), axis=0)
+        alike = lambda color: color is not None and np.abs(middle - color).max() < APART
+        on = self.showing(frame)
+        if self.shown is not None:
+            self.gone = self.gone or not (on if self.cue != "change" else alike(self.shown))
+            if alike(self.before) and not on:
+                self.shown = None
+            elif not (self.cue != "change" and self.gone and on):
+                if not self.pressed and held > (RESULT if self.gone else STUCK):
+                    self.pressed = True
+                    return "next"
+                return ""
+        if on:
+            self.shown, self.gone, self.pressed = middle, False, False
+            return "act"
+        self.before = middle
+        if self.rest is None and held >= STEADY:
+            self.rest = frame
+        return ""
+
+
+class AnyCue:
+    def __init__(self, cue, hidden=()):
+        self.cue, self.hidden, self.base, self.steady, self.spot = cue, hidden, None, Steady(), None
+
+    def see(self, frame, now):
+        frame = frame[::STEP, ::STEP, :3]
+        if self.cue == "change":
+            if self.base is None:
+                self.base = frame if self.steady.held(self.clear(frame.copy()), now) >= STEADY else None
+                return ""
+            fresh = self.clear(differs(frame, self.base))
+        else:
+            showing = self.clear(shade(frame, self.cue))
+            self.base = showing if self.base is None else self.base & showing
+            fresh = showing & ~self.base
+        down, across = np.nonzero(fresh)
+        if len(down) < ENOUGH:
+            return ""
+        nearest = np.hypot(down - np.median(down), across - np.median(across)).argmin()
+        self.spot = int(across[nearest]) * STEP, int(down[nearest]) * STEP
+        self.base, self.steady = None if self.cue == "change" else showing, Steady()
+        return "act"
+
+    def clear(self, seen):
+        for left, top, right, bottom in self.hidden:
+            seen[max(0, top // STEP):max(0, bottom // STEP + 1), max(0, left // STEP):max(0, right // STEP + 1)] = 0
+        return seen
+
+
+class Faces:
+    def __init__(self):
+        self.kept, self.last = [], None
+
+    def name(self, frame):
+        tall, wide = frame.shape[0] // 12, frame.shape[1] // 12
+        small = frame[:tall * 12, :wide * 12, :3].reshape(12, tall, 12, wide, 3).mean(axis=(1, 3))
+        still, self.last = self.last is not None and np.abs(small - self.last).max() < 6, small
+        if not still or np.ptp(small, axis=(0, 1)).max() < 8:
+            return ""
+        found = next((number for number, one in enumerate(self.kept) if np.abs(one - small).mean() < 5 and np.abs(one - small).max() < 40), None)
+        if found is None:
+            found = len(self.kept)
+            self.kept.append(small)
+        return f"picture {found}"

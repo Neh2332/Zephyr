@@ -37,6 +37,11 @@ def test_api_keys_are_removed():
     assert env == {"PATH": "p"}
 
 
+def test_a_new_install_uses_the_claude_subscription(monkeypatch, tmp_path):
+    monkeypatch.setattr(store, "SETTINGS", tmp_path / "none.json")
+    assert store.load_settings()["claude"] == "plan"
+
+
 def test_only_the_chosen_way_can_pay(monkeypatch):
     monkeypatch.setattr(store, "load_key", lambda: "")
     assert "ANTHROPIC_API_KEY" not in reach_claude("plan")
@@ -573,6 +578,50 @@ def test_tiles_are_found_even_when_one_is_lit():
     brighter[290:410, 680:800, :3] = (220, 140, 70)
     assert board.lit(brighter[top:bottom, left:right]) == set()
     assert reflex.grid(np.zeros((400, 600, 4), np.uint8)) == []
+
+
+def test_a_whole_row_of_lit_tiles_still_belongs_to_the_board():
+    import numpy as np
+    import reflex
+    frame = np.zeros((420, 420, 4), np.uint8)
+    for i in range(9):
+        x, y = i % 3 * 133 + 9, i // 3 * 133 + 9
+        frame[y:y + 123, x:x + 123] = 250 if i in (0, 1, 4, 7) else 90
+    assert len(reflex.grid(frame)) == 9
+
+
+def test_touching_pixels_make_one_shape():
+    import numpy as np
+    import reflex
+    drawn = ["#..##...", ".#..#..#", "#...##.#", "........", "###.#.##", "..###..."]
+    found = sorted(tuple(side // reflex.STEP for side in box) for box in reflex.patches(np.array([[c == "#" for c in row] for row in drawn])))
+    assert found == [(0, 0, 2, 3), (0, 4, 5, 6), (3, 0, 6, 3), (6, 4, 8, 5), (7, 1, 8, 3)]
+
+
+def test_a_growing_board_is_noticed_and_old_clicks_are_not_a_pattern(monkeypatch):
+    import numpy as np
+    import pc
+    now, state = [0.0], {"n": 3, "on": {0, 4}}
+
+    def grab(part=None):
+        frame, size = np.zeros((420, 420, 4), np.uint8), 400 // state["n"]
+        for i in range(state["n"] ** 2):
+            x, y = i % state["n"] * size + 9, i // state["n"] * size + 9
+            frame[y:y + size - 10, x:x + size - 10] = 250 if i in state["on"] else 90
+        now[0] += 0.01
+        at = now[0]
+        state.update({"on": {0, 4}} if at < 0.6 else {"n": 4, "on": set()} if at < 1.2 else {"on": {1, 6, 11}} if at < 2 else {"on": set()})
+        return frame if part is None else frame[part[1]:part[3], part[0]:part[2]]
+    monkeypatch.setattr(pc.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(pc.time, "sleep", lambda _: None)
+    hands = PC(lambda *_: None, lambda *_: True)
+    monkeypatch.setattr(hands, "check", lambda: None)
+    state["on"] = set()
+    board = pc.reflex.Board(grab())
+    board.lit(grab(board.area()))
+    now[0], state["on"] = 0.0, {0, 4}
+    board, order = hands.watch_tiles(grab, board, 4)
+    assert len(board.tiles) == 16 and order == [1, 6, 11]
 
 
 def test_tiles_of_different_colors_are_watched():

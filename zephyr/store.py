@@ -51,7 +51,7 @@ DEFAULTS = {
     "hearing": "Best",
     "learn": True,
     "only_mine": True,
-    "claude": "key",
+    "claude": "plan",
     "language": "English",
     "words": "",
     "mail": "Gmail",
@@ -64,7 +64,7 @@ SHORTCUTS = {"Ctrl+Shift+Space": 6, "Ctrl+Alt+Space": 3}
 SPEEDS = ("Deliberate", "Balanced", "Fast")
 HEARING = ("Best", "Light")
 SCREENSHOTS = ("When needed", "Always")
-CHOICES = {"speed": SPEEDS, "theme": ("Dark", "Light"), "shortcut": SHORTCUTS, "talk_key": TALK_KEYS, "silence": SILENCE, "screenshots": SCREENSHOTS, "hearing": HEARING, "claude": ("key", "plan"), "language": tuple(tongues.NAMES), "mail": ("Gmail", "Outlook", "Outlook for work")}
+CHOICES = {"speed": SPEEDS, "theme": ("Dark", "Light"), "shortcut": SHORTCUTS, "talk_key": TALK_KEYS, "silence": SILENCE, "screenshots": SCREENSHOTS, "hearing": HEARING, "claude": ("plan", "key"), "language": tuple(tongues.NAMES), "mail": ("Gmail", "Outlook", "Outlook for work")}
 writing = threading.Lock()
 
 
