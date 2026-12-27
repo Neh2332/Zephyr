@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import win32event
-from PySide6.QtCore import QLockFile, QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QLockFile, QPoint, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
@@ -37,8 +37,9 @@ import updates
 import voice
 from brain import Brain, plan_used
 from flow import Flow
-from pc import PC, auto, names_in
+from pc import PC, along, auto, names_in
 from bar import Bar
+from motion import lively
 from settings_window import SettingsWindow
 from ui import THEMES, Callout, Overlay, Pointer, icon, load_fonts, menu_style, pointer_icon, soften, stay_in_front
 
@@ -850,7 +851,7 @@ class Interface:
         window.called.connect(agent.toggle_call)
         window.minded.connect(agent.toggle_mind)
         window.undone.connect(agent.undo)
-        self.last_alarm = ""
+        self.last_alarm, self.hauling = "", None
         window.changed.connect(self.change)
         window.startup.connect(self.set_startup)
         window.tested.connect(agent.test)
@@ -978,8 +979,47 @@ class Interface:
             self.bar.notice(f"{round(used * 100)}% of your {'weekly' if week else '5 hour'} Claude limit is used, across everything you use Claude for")
         self.step = step
 
+    def grip(self):
+        spot = self.bar.pos() + QPoint(self.bar.width() // 2, 44)
+        screen = QApplication.screenAt(spot) or QApplication.primaryScreen()
+        origin, scale = screen.geometry().topLeft(), screen.devicePixelRatio()
+        return origin.x() + (spot.x() - origin.x()) * scale, origin.y() + (spot.y() - origin.y()) * scale
+
+    def carry_bar(self, change):
+        bar = self.bar
+        if not bar.isVisible() or bar.dragging or not lively():
+            change()
+            return
+        self.rest.stop()
+        bar.carried = True
+        try:
+            change()
+        except ValueError:
+            bar.carried = False
+            raise
+        self.pointer.travel(self.grip(), 0.35, False)
+        self.hauling = bar.pos(), time.monotonic() + 0.38
+        self.tick()
+
+    def haul(self):
+        if not self.hauling:
+            return False
+        bar, (start, began) = self.bar, self.hauling
+        part = (time.monotonic() - began) / 0.5
+        if part < 0 and not bar.dragging:
+            return True
+        if part < 1 and not bar.dragging:
+            bar.move(*(round(value) for value in along((start.x(), start.y()), (bar.rest_at.x(), bar.rest_at.y()), part)))
+            if not self.pointer.moving:
+                self.pointer.spot = self.grip()
+            return True
+        self.hauling, bar.carried = None, False
+        bar.settle()
+        self.rest.start()
+        return False
+
     def tick(self):
-        busy = self.pointer.tick()
+        busy = self.pointer.tick() | self.haul()
         fading = [overlay for overlay in self.overlays if overlay.tick()]
         self.timer.setInterval(6 if busy else 16 if fading else 200)
         for card in self.dismissals if fading and fading[0].strength() < 1 else ():
@@ -1020,7 +1060,7 @@ class Interface:
         elif kind == "history":
             self.window.open("History")
         elif kind == "putback":
-            bar.put(data)
+            self.carry_bar(lambda: bar.put(data))
         elif kind == "alarm":
             self.last_alarm = data
             self.chime()
@@ -1101,7 +1141,7 @@ class Interface:
             bar.summon()
         elif kind == "place":
             try:
-                bar.put_on(data)
+                self.carry_bar(lambda: bar.put_on(data))
             except ValueError as error:
                 bar.notice(str(error))
         elif kind == "ear":

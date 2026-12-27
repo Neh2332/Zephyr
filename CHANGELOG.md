@@ -8,6 +8,7 @@
 - Words and shapes in games, canvases and other bare windows are read on your PC, so Claude can click them by number
 - Pictures show only the part that matters, and a picture that has not changed is not sent again
 - You can talk a question over in your own words, instead of only picking one of its choices
+- Say where Zephyr's box should go, such as the middle of the screen, and watch the pointer carry it there
 
 ## 1.0.0
 

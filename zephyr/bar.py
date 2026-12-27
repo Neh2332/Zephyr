@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QAbstractButton, QApplication, QHBoxLayout, QLabel
 
 from flight import Flight
 from glass import Glass, paint_glass, paint_panel
-from monitors import monitor_of, pick
+from monitors import monitor_of, pick, spot_in
 from motion import Ease, lively
 from store import save_settings
 from ui import ACCENT, BRIGHT, FLOATING, FONT, ON_ACCENT, THEMES, bring_forward, icon
@@ -143,6 +143,7 @@ class Bar(QWidget):
         self.settings, self.colors = settings, THEMES[settings["theme"]]
         self.hearing, self.dragging, self.from_spot = False, False, QPoint()
         self.grip, self.held = QPoint(), None
+        self.carried, self.rest_at = False, None
         self.state, self.questioning, self.previous, self.compact, self.talking = "starting", False, 0, False, False
         self.tucked, self.away, self.flight, self.perch = False, False, None, QRect
         self.on_call, self.alarms, self.energy, self.painted_energy, self.fresh, self.keep_until, self.read_by = None, [], 0.0, 0.0, 0.0, 0.0, 0.0
@@ -694,7 +695,9 @@ class Bar(QWidget):
         middle, top = place if screen else (area.center().x(), area.top())
         left = min(max(area.left() + DOWN, middle - wide / 2), area.right() - DOWN - wide)
         top = max(area.top(), min(top, area.bottom() - tall - 2 * DOWN)) + DOWN
-        self.move(int(left + wide / 2 - self.width() / 2), int(top - SHADOW))
+        self.rest_at = QPoint(int(left + wide / 2 - self.width() / 2), int(top - SHADOW))
+        if not self.carried:
+            self.move(self.rest_at)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
@@ -735,13 +738,24 @@ class Bar(QWidget):
         save_settings(self.settings)
         self.settle()
 
+    def put_at(self, spot, name):
+        here = monitor_of(int(self.winId()))
+        chosen = pick(name, here) if name else here
+        area = self.screen_of(chosen).availableGeometry()
+        self.put(spot_in(spot, (area.left(), area.top(), area.right(), area.bottom()), round(self.motion.springs["tall"].goal)))
+
+    def screen_of(self, monitor):
+        return next((s for s in QApplication.screens() if s.geometry().topLeft() == QPoint(*monitor.rect[:2])), QApplication.primaryScreen())
+
     def put_on(self, name):
+        if isinstance(name, tuple):
+            self.put_at(*name)
+            return
         if not name:
             self.put(None)
             return
         chosen = pick(name, monitor_of(int(self.winId())))
-        screen = next((s for s in QApplication.screens() if s.geometry().topLeft() == QPoint(*chosen.rect[:2])), QApplication.primaryScreen())
-        area = screen.availableGeometry()
+        area = self.screen_of(chosen).availableGeometry()
         self.put(None if chosen.main else [area.center().x(), area.top()])
 
     def showEvent(self, event):

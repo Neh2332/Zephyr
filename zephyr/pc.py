@@ -35,6 +35,7 @@ import monitors
 import pictures
 import reflex
 import shield
+import store
 from sharing import KeysHeld, key_event, send
 
 SHOT = (1280, 720)
@@ -248,6 +249,12 @@ def parse_step(step):
         spot = parse_spot(words[-1]) if len(words) > 1 and re.search(r"\d", words[-1]) else {}
         return {"do": "scroll", "amount": float(words[0]) if amount is None else amount, **spot}
     if verb == "move":
+        away = re.fullmatch(r"(?:the |your )?(.+?) (?:in)?to (.+)", rest.lower())
+        if away and away[1] in commands.ME:
+            where = away[2] if re.fullmatch(monitors.NAMED, away[2]) else monitors.spot_of(away[2])
+            if not where:
+                raise ValueError("Say where, such as move Zephyr to middle, or to left for the left monitor")
+            return {"do": "bar", "to": where}
         found = re.fullmatch(rf"(.+?)(?: from ({monitors.NAMED})(?: monitor)?)? to ({monitors.NAMED})(?: monitor)?", rest, re.I)
         if not found:
             raise ValueError("Say which window and which monitor, such as move Notepad to left")
@@ -623,7 +630,7 @@ class PC:
         if kind in ("click", "fill"):
             name = self.elements[action["id"]].name[:60] if action.get("id") in self.elements else ""
             return f"{'Clicking' if kind == 'click' else 'Filling in'} {name}".strip()
-        return {"open": f"Opening {text}", "focus": f"Switching to {text}", "move": f"Moving {text} to the {action.get('to')} monitor", "type": f"Typing {text}", "key": f"Pressing {text}", "scroll": "Scrolling", "drag": "Dragging", "picture": "Drawing", "chase": "Hitting targets", "echo": "Watching the pattern", "typealong": "Typing what the page shows", "wait": "Waiting", "draw": "Pointing it out", "at": "Setting a reminder", "when": "Keeping an eye on it", "remember": "Remembering that", "forget": "Forgetting that"}[kind]
+        return {"open": f"Opening {text}", "focus": f"Switching to {text}", "move": f"Moving {text} to the {action.get('to')} monitor", "type": f"Typing {text}", "key": f"Pressing {text}", "scroll": "Scrolling", "drag": "Dragging", "picture": "Drawing", "chase": "Hitting targets", "echo": "Watching the pattern", "typealong": "Typing what the page shows", "wait": "Waiting", "draw": "Pointing it out", "at": "Setting a reminder", "when": "Keeping an eye on it", "remember": "Remembering that", "forget": "Forgetting that", "bar": "Moving my box"}[kind]
 
     def follow(self):
         now, open_still = self.front(), self.alive(self.hwnd)
@@ -1014,8 +1021,8 @@ class PC:
         grip = lambda rect: ((rect[0] + rect[2]) // 2, rect[1] + 14)
         self.pause(self.travel(grip(first)))
         if win32gui.GetWindowPlacement(hwnd)[1] == win32con.SW_SHOWMAXIMIZED:
-            monitors.move_maximized(hwnd, start, end)
             self.pause(self.travel(grip(end.work), True))
+            monitors.move_maximized(hwnd, start, end)
             return
         seconds, began, part = max(0.2, self.travel(grip(last), True)), time.monotonic(), 0
         try:
@@ -1523,6 +1530,11 @@ class PC:
         self.press(codes)
         self.pause(0.12)
         self.follow()
+
+    def do_bar(self, action):
+        was = store.load_settings()["place"]
+        self.note.sure(lambda: self.show("putback", was), loose=True)
+        self.show("place", action["to"])
 
     def shield_key(self, combo, hwnd):
         if self.sure:

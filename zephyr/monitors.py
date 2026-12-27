@@ -8,6 +8,7 @@ import win32gui
 
 Monitor = namedtuple("Monitor", "rect work main side")
 NAMED = r"(?:non[- ]?main|not main|secondary|second|other|side|main|primary|left|right)"
+SPOT = re.compile(rf"(?:the )?(?:very |dead |exact )?(?P<spot>(?:middle|cent(?:er|re)|top|bottom|left|right)(?:[ -](?:middle|cent(?:er|re)|left|right))?)(?: side| corner| edge)?(?: (?:of|on|in) (?:my |the |this )?(?:(?P<on>{NAMED}) )?(?:screen|monitor|display))?", re.I)
 
 
 def steady(read):
@@ -27,6 +28,21 @@ def monitors():
     found = steady(lambda: sorted((win32api.GetMonitorInfo(handle) for handle, _, _ in win32api.EnumDisplayMonitors()), key=lambda m: m["Monitor"][0]))
     last = len(found) - 1
     return [Monitor(m["Monitor"], m["Work"], bool(m["Flags"] & 1), "" if not last else "left" if n == 0 else "right" if n == last else "middle") for n, m in enumerate(found)]
+
+
+def spot_of(text):
+    found = SPOT.fullmatch(text.strip())
+    if not found:
+        return None
+    words = re.sub(r"cent(?:er|re)", "middle", found["spot"].lower()).replace("-", " ")
+    return words, (found["on"] or "").lower()
+
+
+def spot_in(spot, area, tall):
+    left, top, right, bottom = area
+    across = left if "left" in spot else right if "right" in spot else (left + right) // 2
+    down = top if "top" in spot else bottom if "bottom" in spot else (top + bottom - tall) // 2
+    return [across, down]
 
 
 def monitor_of(hwnd, among=None):

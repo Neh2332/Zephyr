@@ -5,7 +5,7 @@ from urllib.parse import quote_plus
 
 import alerts
 import memory
-from monitors import NAMED
+from monitors import NAMED, spot_of
 
 POLITE = re.compile(r"^(?:(?:hey |ok |okay )?zephyr\b|please\b|can you\b|could you\b|would you\b|just\b|now\b|okay\b|ok\b|so\b|i want you to\b)\s*|\s*(?:please|for me|thanks|thank you|now)$")
 KEYS = {
@@ -71,6 +71,7 @@ SIDE_ITEM = re.compile(r"\b(help|manual|readme|documentation|website|eula|refere
 SCREEN = r"(?: (?P<{}>monitor|screen|display|one))?"
 MOVE = re.compile(rf"(?:move|drag|put|send|bring|throw|shift) (?P<what>.+?)(?: (?:that's |that is )?(?:from|on) (?:my |the )?(?P<from>{NAMED}){SCREEN.format('from_shown')})? (?:over )?(?:to|on|onto) (?:my |the )?(?P<to>{NAMED}){SCREEN.format('shown')}")
 ME = {"zephyr", "yourself", "box", "bar", "zephyr box", "zephyr bar", "zephyr's box"}
+TO_SPOT = re.compile(r"(?:move|put|send|bring|drag|place|shift) (?:the |your |my )?(?P<what>.+?) (?:over |back |down |up |right )?(?:to|into|in|at|on|onto) (?P<spot>.+)")
 HOME = {f"{verb} {me} back{end}" for verb in ("move", "put") for me in ("zephyr", "yourself", "the box", "the bar", "the zephyr box") for end in ("", " to the top", " to the top middle")} | {"go back to the top", "reset your position"}
 CALL_ON = re.compile(r"(?:(?:turn|switch) on|start|enter|enable|go into|go in|begin)(?: a| the| my)? (?:call|meeting) (?:mode|notes)|(?:turn|switch|put) (?:the )?(?:call|meeting) mode on|(?:call|meeting) mode(?: on)?|(?:start |begin )?(?:take|taking) notes (?:on|for|in|of|during) (?:this|the|my) (?:call|meeting)|(?:listen to|record|note down|transcribe) (?:this|the|my) (?:call|meeting)|i'm (?:in|on|joining) a (?:call|meeting) (?:now )?(?:so )?take notes")
 READ_NOTES = re.compile(r"(?:open|show|show me|read|see|view|pull up|bring up|let me (?:see|read))(?: up)? (?:(?:my|the|that|those) )?(?:(?:last|latest|most recent|recent|previous) )?(?:call|meeting)(?:'s)? notes|(?:open|show|show me|read|see|view|pull up|bring up)(?: the| my)? notes (?:from|for|of|on) (?:my|the|that) (?:(?:last|latest|most recent|recent|previous) )?(?:call|meeting)")
@@ -355,6 +356,9 @@ def match(text, apps):
         return "clear", None, "Cleared"
     if said in HOME:
         return "place", "", "Back at the top"
+    spot = TO_SPOT.fullmatch(said)
+    if spot and spot["what"] in ME and (where := spot_of(spot["spot"])):
+        return "place", where, "Moved"
     if CALL_ON.fullmatch(said):
         return "call", True, "Call mode is on"
     if CALL_OFF.fullmatch(said):
