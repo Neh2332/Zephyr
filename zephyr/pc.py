@@ -45,6 +45,7 @@ import store
 import safe
 import switches
 import tools
+import workshop
 from sharing import KeysHeld, key_event, send
 
 SHOT = (1280, 720)
