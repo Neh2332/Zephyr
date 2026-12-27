@@ -38,6 +38,7 @@ import history
 import kit
 import monitors
 import pictures
+import puzzles
 import reflex
 import routines
 import shield
@@ -66,7 +67,7 @@ SEARCHES = re.compile(r"\b(?:search|find|filter|look up|address|url|password|sub
 WRITES = re.compile(r"\b(?:message|chat|reply|write|type|ask|prompt|compose|comment|body)\b", re.I)
 MAILS = re.compile(r"\b(?:gmail|outlook|proton ?mail|yahoo mail|mail|compose|inbox)\b", re.I)
 TERMINALS = {"cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "openconsole.exe", "conhost.exe", "tabby.exe", "wezterm-gui.exe", "mintty.exe"}
-TOUCHING = {"react", "recall", "repeat", "order", "send", "switch", "typealong", "type", "fill", "picture", "drag", "chase", "echo"}
+TOUCHING = {"trace", "maze", "mash", "react", "recall", "repeat", "order", "send", "switch", "typealong", "type", "fill", "picture", "drag", "chase", "echo"}
 LONGEST_READ = 6000
 EDITS = re.compile(r"\b(delete|remove|erase|format|replace)\b", re.I)
 PAINT = "mspaint.exe"
@@ -79,7 +80,7 @@ LISTED, CHANGES, FOUND, SPARSE = 90, 50, 30, 6
 CAPTIONS = {"Minimize", "Maximize", "Restore", "Close", "System"}
 FLAT = {"text", "image"}
 WATCHED = [code for code in range(1, 0xFF) if code not in (3, 7, 10, 11, 0x87, 0xA3, 0xFF)]
-AHEAD = {"react", "recall", "repeat", "order", "typealong", "switch", "open", "focus", "move", "click", "fill", "type", "key", "scroll", "drag", "picture", "chase", "echo"}
+AHEAD = {"trace", "maze", "mash", "react", "recall", "repeat", "order", "typealong", "switch", "open", "focus", "move", "click", "fill", "type", "key", "scroll", "drag", "picture", "chase", "echo"}
 SAYING = {"text", "word"}
 GO_ON = re.compile(r"(?:continue|next(?: (?:level|round|one|question))?|keep going|got it|ok(?:ay)?)\W*", re.I)
 QUIET = {"draw", "wait", "at", "when", "remember", "forget"}
@@ -306,6 +307,19 @@ def parse_step(step):
         return {"do": "read"}
     if verb in ("find", "shot"):
         return {"do": verb, "text": rest}
+    if verb == "trace" and rest:
+        return {"do": "trace", "strokes": [(kind, [parse_spot(spot) for spot in spots], size) for kind, spots, size in puzzles.shapes(rest)]}
+    if verb == "maze" and len(words) == 2:
+        return {"do": "maze", **parse_spot(words[0]), **{f"to_{key}": value for key, value in parse_spot(words[1]).items()}}
+    if verb == "mash" and words:
+        by_key = words[0].lower() == "key" and len(words) > 1
+        many = words[2:] if by_key else words[1:]
+        return {"do": "mash", **({"text": words[1]} if by_key else parse_spot(words[0])), "count": min(int(many[0]), 2000) if many and many[0].isdigit() else 50}
+    if verb == "solve":
+        kind, _, given = rest.partition(" ")
+        if kind.lower() not in puzzles.KINDS or not given.strip():
+            raise ValueError(f"It can solve {', '.join(puzzles.KINDS)}")
+        return {"do": "solve", "kind": kind.lower(), "text": given if kind.lower() == "count" else given.strip()}
     if verb == "echo":
         return {"do": "echo", **(parse_spot(words[0]) if words else {}), "count": int(words[1]) if len(words) > 1 and words[1].isdigit() else 0}
     if verb == "chase" and words:
@@ -749,7 +763,7 @@ class PC:
             return f"Using {action['name']} on {text.partition('|')[0].strip()}" if text else f"Using {action['name']}"
         if kind == "switch":
             return switches.DOING[action["what"], action["on"]]
-        return {"open": f"Opening {text}", "focus": f"Switching to {text}", "move": f"Moving {text} to the {action.get('to')} monitor", "type": f"Typing {text}", "key": f"Pressing {text}", "scroll": "Scrolling", "drag": "Dragging", "picture": "Drawing", "chase": "Hitting targets", "react": "Watching for the signal", "recall": "Remembering what came up", "repeat": "Remembering what shows", "order": "Clicking them in order", "echo": "Watching the pattern", "typealong": "Typing what the page shows", "wait": "Waiting", "draw": "Pointing it out", "at": "Setting a reminder", "when": "Keeping an eye on it", "remember": "Remembering that", "forget": "Forgetting that", "send": "Sending it", "bar": "Moving my box"}[kind]
+        return {"open": f"Opening {text}", "focus": f"Switching to {text}", "move": f"Moving {text} to the {action.get('to')} monitor", "type": f"Typing {text}", "key": f"Pressing {text}", "scroll": "Scrolling", "drag": "Dragging", "picture": "Drawing", "chase": "Hitting targets", "react": "Watching for the signal", "recall": "Remembering what came up", "repeat": "Remembering what shows", "order": "Clicking them in order", "echo": "Watching the pattern", "trace": "Drawing", "maze": "Finding the way", "mash": "Pressing it again and again", "solve": "Working it out", "typealong": "Typing what the page shows", "wait": "Waiting", "draw": "Pointing it out", "at": "Setting a reminder", "when": "Keeping an eye on it", "remember": "Remembering that", "forget": "Forgetting that", "send": "Sending it", "bar": "Moving my box"}[kind]
 
     def follow(self):
         now, open_still = self.front(), self.alive(self.hwnd)
@@ -1300,6 +1314,8 @@ class PC:
             hwnd = child
 
     def window_at(self, spot):
+        if any(e.kind == "document" and shield.HUMAN.fullmatch(e.name) and inside((*spot, *spot), e.rect) for e in self.elements.values()):
+            raise PermissionError("That check makes sure a person is here, so only the user may do it. Ask them to")
         if self.covered(spot):
             self.guard()
             return self.page_at(self.hwnd, spot) or self.beneath(spot), self.hwnd
@@ -1904,6 +1920,75 @@ class PC:
             self.tool = "Pencil"
             self.pause(0.1)
             self.hand_back(users)
+
+    def draw_strokes(self, strokes):
+        placed = [(self.window_at(tuple(map(round, points[0]))), points) for points in strokes]
+        if any(self.window_at(tuple(map(round, spot)))[1] != top for (_, top), points in placed for spot in points[::max(1, len(points) // 8)]):
+            raise RuntimeError("That goes outside the window")
+        for (hwnd, _), points in placed:
+            path = [tuple(map(round, spot)) for spot in puzzles.along(points)]
+            self.pause(self.travel(path[0]))
+            self.post(hwnd, 0x200, 0, path[0])
+            self.post(hwnd, 0x201, 1, path[0])
+            spot = path[0]
+            try:
+                for spot in path:
+                    self.check()
+                    self.post(hwnd, 0x200, 1, spot)
+                    self.show("cursor", (spot, 0.008, True))
+                    time.sleep(0.006)
+            finally:
+                self.post(hwnd, 0x202, 0, spot)
+            self.pointer = spot
+            self.pause(0.03)
+        self.follow()
+
+    def do_trace(self, action):
+        hwnd, strokes = self.guard(), []
+        if exe_of(hwnd) == PAINT and not self.tool and not any(e.name in PAINT_TOOLS and e.state for e in self.scan().values()):
+            self.take_pencil()
+        for _, spots, size in action["strokes"]:
+            points = [self.target(spot)[0] for spot in spots]
+            if size:
+                scale = self.view[2] / self.shot[0] if self.view else 1
+                points = puzzles.around(points[0], size[0] * scale, size[1] * scale)
+            strokes.append(points)
+        self.draw_strokes(strokes)
+
+    def do_maze(self, action):
+        start, end = self.target(action)[0], self.target({key[3:]: value for key, value in action.items() if key.startswith("to_")})[0]
+        owner = self.window_at(start)[1]
+        left, top, right, bottom = win32gui.GetWindowRect(owner)
+        screen = monitors.info_of(owner)["Monitor"]
+        left, top, right, bottom = max(left, screen[0]), max(top, screen[1]), min(right, screen[2]), min(bottom, screen[3])
+        with mss.MSS() as grabber:
+            frame = np.frombuffer(grabber.grab({"left": left, "top": top, "width": right - left, "height": bottom - top}).bgra, np.uint8).reshape(bottom - top, right - left, 4)
+        path = puzzles.way(frame, (start[0] - left, start[1] - top), (end[0] - left, end[1] - top))
+        self.draw_strokes([[(x + left, y + top) for x, y in path]])
+
+    def do_mash(self, action):
+        if action.get("text"):
+            owner, codes = self.guard(), parse_keys(normal_combo(action["text"]))
+            self.weigh_reaction("", normal_combo(action["text"]), owner)
+            for _ in range(action["count"]):
+                if self.guard() != owner:
+                    break
+                self.press(codes)
+            return
+        spot, _, _, name = self.target(action)
+        hwnd, owner = self.window_at(spot)
+        self.weigh_reaction(name, "", owner)
+        self.pause(self.travel(spot))
+        for number in range(action["count"]):
+            if number % 10 == 0 and (not self.alive(owner) or self.window_at(spot)[1] != owner):
+                self.remarks.append(f"Pressed it {number} times, then something else was there.")
+                break
+            self.post_click(hwnd, spot, "left", 1)
+            self.pause(0.015)
+        self.follow()
+
+    def do_solve(self, action):
+        self.remarks.append(puzzles.KINDS[action["kind"]](action["text"]) + ".")
 
     def do_drag(self, action):
         if exe_of(self.hwnd) == PAINT and not self.tool and not any(e.name in PAINT_TOOLS and e.state for e in self.scan().values()):

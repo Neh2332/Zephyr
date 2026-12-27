@@ -84,6 +84,7 @@ This builds Zephyr, installs it with a Start menu shortcut and opens it. The fir
 | **Commands and app scripts** | "Run the command git status" · "Use a script to export every layer in Photoshop" (you see and approve each one) |
 | **Drawing** | "Draw me a 3D chessboard in Paint" |
 | **Reaction games** | "Do the reaction test" · "Click as soon as it turns green" · "Press space whenever something pops up" · "Do the aim trainer" · "Do the sequence memory test" · "Do the verbal memory test" · "Click the numbers in order" · "Remember each number and type it back" |
+| **Puzzles** | "Solve this sudoku" · "Draw a perfect circle" · "Get through the maze" · "Do the word search" · "Keep clicking it 200 times" |
 
 <table>
   <tr>
@@ -227,6 +228,7 @@ zephyr/               the app
   alongside.py        reads the words a typing test shows
   sharing.py          lets you keep typing while Zephyr types
   monitors.py         moves windows between monitors
+  puzzles.py          works out puzzles and exact shapes
   reflex.py           clicks targets as they appear
   pictures.py         draws pictures into Paint
   alerts.py           reminders, timers and watching for changes

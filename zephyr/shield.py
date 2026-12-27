@@ -68,6 +68,9 @@ CONTACT = re.compile(r"(?:https?://|www\.)\S+|[\w.+-]+@[\w-]+\.\w+|\b(?:[a-z0-9-
 MINUTES, MOST_BLOCKS, SPARE = 10, 3, 12
 
 
+HUMAN = re.compile(r"re-?captcha(?: challenge.*)?|.*\b(?:h-?captcha|cloudflare)\b.*\bchallenge\b.*", re.I)
+
+
 class Blocked(PermissionError):
     pass
 

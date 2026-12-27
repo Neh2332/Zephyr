@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Draws exact circles, ovals and lines by hand on any canvas, and finds its way through a maze from the picture
+- Presses one button or key as many times as you ask, and stops when something else takes its place
+- Works out sudokus, word searches, sliding tiles, noughts and crosses and exact text rules on your PC instead of guessing
+- Leaves real "prove you're human" checks to you
 - Fixed speech never starting on a new install, because the check for missing models stopped the download
 - Reacts at once in anything that needs quick reflexes. Zephyr watches a spot or the whole window on your PC and clicks or presses a key when it changes or turns a color, for every round
 - Types back what showed for a moment, and clicks numbers or letters in order even after they hide, for every round

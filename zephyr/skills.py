@@ -8,6 +8,8 @@ RECALL = re.compile(r"\b(?:human ?benchmark|verbal memory|memory (?:test|game)|(
 FLASH = re.compile(r"\b(?:human ?benchmark|(?:number|visual|chimp|digit|memory) (?:memory|span|test|game)|(?:numbers?|letters?|tiles?|them) in (?:the right |alphabetical )?order|ascending|(?:lowest|smallest|low|small) to|disappears?|vanish(?:es)?|goes away|flash(?:es|ed|ing)?)\b", re.I)
 ROUNDS = "These do every round without looking back: repeat (types back what showed and went away), order (clicks numbers or letters from the lowest up, even once hidden), echo N (tiles that light up, one by one or together). Put the click that starts it in the same call."
 MEMORY = "Never go by memory for what came up earlier. recall N A B does every round itself: for each text shown at N it clicks A if it came up before, else B. Use X,Y for N if it's a picture. Elsewhere, (shown before) marks what did."
+PUZZLE = re.compile(r"\b(?:puzzles?|riddles?|solve|sudoku|crosswords?|word ?search|sliding tiles?|15 puzzle|tic.?tac.?toe|noughts and crosses|maze|labyrinth|(?:perfect|a|an|draw) (?:circle|oval)|neal\.? ?fun|password game|not a robot|(?:draw|trace|copy)\b.*\b(?:from memory|by hand|constellation|logo|island|shape)|(?:keep|spam|mash) ?(?:click|press|tapp?)?ing|clicker|as many times)\b", re.I)
+WAYS = "Read every rule and take a shot first. Work out the whole answer, put all its steps in one call, then look and go on to the next level. trace circle X,Y RADIUS; oval X,Y WIDE TALL; line X,Y X,Y X,Y draws exact shapes by hand on any canvas. mash N 50 or mash key space 50 presses many times. maze X,Y X,Y drags from start to end between the walls. Never count or search by eye, use solve: count TEXT (length, digit sum, Roman numerals, elements), sudoku ROW/ROW (0 is blank), words ROW/ROW | WORD WORD (word search), slide ROW/ROW (0 is the gap, spaces between numbers), crosses XO./.X./... | o (the best move for o)."
 APPS = {
     "excel": (r"excel\.exe", "ctrl+g goes to a typed cell, tab and enter move on, f2 edits, alt+plus sums, ctrl+shift+l filters."),
     "word": (r"winword\.exe", "ctrl+h replaces, ctrl+alt+1 makes a heading, ctrl+shift+l a list, f12 saves as."),
@@ -47,6 +49,9 @@ def tip(request, headline, told):
     if "flash" not in told and FLASH.search(f"{request} {line}"):
         told.add("flash")
         found.append(ROUNDS)
+    if "puzzle" not in told and PUZZLE.search(f"{request} {line}"):
+        told.add("puzzle")
+        found.append(WAYS)
     name = next((name for name, (where, _) in APPS.items() if re.search(where, line, re.I)), None)
     if name and name not in told:
         told.add(name)

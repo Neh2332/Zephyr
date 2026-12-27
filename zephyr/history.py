@@ -8,11 +8,11 @@ import store
 from memory import SECRET
 
 MOST, DAYS, STEPS = 200, 30, 40
-HARMLESS = {"focus", "scroll", "wait", "draw", "chase", "react", "recall", "repeat", "order", "echo", "open", "move"}
+HARMLESS = {"focus", "scroll", "wait", "draw", "chase", "react", "recall", "repeat", "order", "echo", "solve", "open", "move"}
 FINAL = {"typealong"}
-IN_WINDOW = {"type", "fill", "drag", "picture"}
+IN_WINDOW = {"type", "fill", "drag", "picture", "trace", "maze"}
 PRIVATE = "Something that looked private"
-PAST = {"Opening": "Opened", "Switching": "Switched", "Moving": "Moved", "Typing": "Typed", "Pressing": "Pressed", "Clicking": "Clicked", "Filling": "Filled", "Scrolling": "Scrolled", "Dragging": "Dragged", "Drawing": "Drew a picture", "Hitting": "Hit", "Watching": "Watched", "Waiting": "Waited", "Pointing": "Pointed", "Setting": "Set", "Keeping": "Kept", "Remembering": "Remembered", "Forgetting": "Forgot", "Cancelling": "Cancelled", "Changing": "Changed", "Sending": "Sent", "Playing": "Played", "Pausing": "Paused", "Making": "Made", "Leaving": "Left", "Muting": "Muted", "Unmuting": "Unmuted", "Showing": "Showed", "Using": "Used"}
+PAST = {"Opening": "Opened", "Switching": "Switched", "Moving": "Moved", "Typing": "Typed", "Pressing": "Pressed", "Clicking": "Clicked", "Filling": "Filled", "Scrolling": "Scrolled", "Dragging": "Dragged", "Drawing": "Drew a picture", "Hitting": "Hit", "Watching": "Watched", "Waiting": "Waited", "Pointing": "Pointed", "Setting": "Set", "Keeping": "Kept", "Remembering": "Remembered", "Forgetting": "Forgot", "Cancelling": "Cancelled", "Changing": "Changed", "Sending": "Sent", "Finding": "Found", "Working": "Worked", "Playing": "Played", "Pausing": "Paused", "Making": "Made", "Leaving": "Left", "Muting": "Muted", "Unmuting": "Unmuted", "Showing": "Showed", "Using": "Used"}
 
 
 class StillOpen(Exception):
