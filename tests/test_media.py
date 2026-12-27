@@ -59,15 +59,6 @@ def test_captions_on_the_video_and_as_a_file(home, hands, mine):
     assert worked and "00:00:04,200 --> " in written and "Plant the tomatoes." in written
 
 
-def test_translated_captions_keep_their_times(home, hands, mine):
-    hands.pc.kit.aside = lambda prompt, text: "\n".join(f"{line.split('.')[0]}. bonjour" for line in text.splitlines())
-    content, worked = hands.claude("add french subtitles to my video as a file", "tool captions | talk.mp4 | file french")
-    assert worked and (home / "Videos/talk French captions.srt").read_text(encoding="utf-8").count("bonjour") == 3
-    hands.pc.kit.aside = lambda *_: "1. one line"
-    content, worked = hands.claude("add spanish subtitles to my video as a file", "tool captions | talk.mp4 | file spanish")
-    assert not worked and not (home / "Videos/talk Spanish captions.srt").exists()
-
-
 def test_vertical_clip_of_a_part(home, hands, mine):
     content, worked = hands.claude("make a vertical video of the start", "tool vertical | talk.mp4 | 0:01-0:03")
     made = media.facts(home / "Videos/talk vertical.mp4")

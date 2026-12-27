@@ -81,7 +81,7 @@ def hint(request):
 class Kit:
     def __init__(self, pc):
         self.pc, self.offered, self.made_at, self.made = pc, set(), 0.0, []
-        self.hear, self.aside, self.careful, self.picture, self.why, self.read, self.language = None, None, False, None, "", False, "en"
+        self.hear, self.careful, self.picture, self.why, self.read = None, False, None, "", False
 
     def ended(self, steps):
         return all(step.startswith("tool ") for step in steps)
