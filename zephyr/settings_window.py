@@ -13,7 +13,9 @@ from PySide6.QtWidgets import (
 
 import alerts
 import calls
+import desk
 import mastermind
+import safe
 import store
 import updates
 from bar import Press, Wave, accent_fill
@@ -413,6 +415,7 @@ class SettingsWindow(QWidget):
     def build_reminders(self, column):
         self.row(column, "Sound", "Plays a soft chime with reminders, timers and alerts.", self.switch("Sound", "chime"))
         self.alert_list = self.card(column.outside, "Coming up")
+        self.todo_list = self.card(column.outside, "To do")
         self.watch_list = self.card(column.outside, "Watching for you")
 
     def show_kept(self):
@@ -421,10 +424,15 @@ class SettingsWindow(QWidget):
         spelled = lambda item: f"{alerts.spell_days(item['days'])} at {item['at'].strftime('%I:%M %p').lstrip('0')}" if item["days"] else alerts.spell(item["at"])
         self.fill(self.alert_list, [(item["text"], spelled(item), "Remove", lambda one=item["id"]: waiting.remove(lambda i: i["id"] == one)) for item in list(waiting.items)], "Nothing yet. Say \"remind me at 5 to call Sam\" or \"set a timer for 10 minutes\".")
         self.fill(self.watch_list, [(watch.text or f"{watch.target} is done", watch.title, "Remove", lambda one=watch: self.agent.stop_watch(one)) for watch in list(self.agent.watches)], "Nothing yet. Say \"tell me when the agent is done\".")
+        self.fill(self.todo_list, [(item["text"], "", "Done", lambda one=item["text"]: self.tick(one)) for item in desk.todos() if not item.get("done")], "Nothing yet. Say \"add call the bank to my to-do list\".")
         learned = self.agent.mem
         self.fill(self.note_list, [(text, times, "Remove", lambda one=note["id"]: learned.remove(one)) for note, text, times in learned.lines(40)], "Nothing yet. Correct Zephyr, say \"I prefer Spotify for music\" when you ask for something, or \"from now on, open links in Firefox\".")
         self.fill(self.app_list, [(name, use, "Remove", lambda one=name: learned.remove_app(one)) for name, use in learned.usage()], "Nothing yet. Only app names, time and which screen are kept, never what's in them.")
         self.fill(self.fact_list, [(fact, "", "Remove", lambda one=fact: memory.remove(one)) for fact in reversed(list(memory.facts))], "Nothing yet. Say \"remember that my meetings are on Tuesdays\", or type something above.")
+
+    def tick(self, text):
+        desk.finish_todo(text)
+        self.show_kept()
 
     def build_masterminding(self, column):
         self.mind_switch = self.button("Start", self.minded.emit)
@@ -673,10 +681,31 @@ class SettingsWindow(QWidget):
         self.row(column, "Start with Windows", "Zephyr waits in the tray after you sign in." if store.launch_command() else "Available in the installed app.", self.start_switch)
         self.row(column, "Instant commands", "Undo, scroll, volume, opening an app by name and similar requests run at once and use no tokens.", self.switch("Instant commands", "instant"))
         self.row(column, "Start while I'm talking", "In a longer request, apps open and windows move while you say the rest. Uses no tokens, and is taken back if you change your mind.", self.switch("Start while I'm talking", "flow"))
+        self.row(column, "Email and calendar", "Where drafts open. Zephyr fills them in and you send them.", self.choices("Email and calendar", "mail", store.CHOICES["mail"]))
         self.update_button = self.button("Check", self.agent.update)
         self.update_button.setEnabled(updates.installed())
         self.update_words = self.row(column, "Updates", "", self.update_button)
         self.show_update("")
+        private = self.card(column.outside, "Privacy")
+        self.row(private, "Careful mode", "Hides emails, phone, card and ID numbers before a request goes to Claude, sends no pictures, always asks before it sends anything, and turns off commands and app scripts. Names and other words still go to Claude. Slower at visual work.", self.switch("Careful mode", "careful"))
+        self.row(private, "Activity log", f"Lists what was asked and what Zephyr did for {safe.KEPT_DAYS} days, on this PC only. Emails and long numbers are left out.", self.switch("Activity log", "log"))
+        self.log_words = self.row(private, "Check the log", "Finds lines that were edited or taken out of the middle.", self.button("Check", self.check_log))
+        self.row(private, "Save a copy", "Puts the log in your Documents folder as a text file.", self.button("Save", self.save_log))
+        self.row(private, "Delete the log", "Removes every line. This can't be undone.", self.button("Delete", self.drop_log))
+
+    def check_log(self):
+        lines = safe.read_log()
+        self.log_words.setText("Nothing in it yet." if not lines else f"No changes found in {len(lines)} lines." if safe.untouched(lines) else "Something changed this log. Don't rely on it.")
+
+    def save_log(self):
+        try:
+            self.log_words.setText(f"Saved as {safe.copy_log().name} in Documents." if safe.read_log() else "Nothing in it yet.")
+        except OSError:
+            self.log_words.setText("The copy couldn't be saved.")
+
+    def drop_log(self):
+        safe.LOG.unlink(missing_ok=True)
+        self.log_words.setText("The log is empty.")
 
     def show_update(self, words):
         working = words in ("Checking", "Updating")

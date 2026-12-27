@@ -114,6 +114,10 @@ def add_todos(k, things):
     return fresh
 
 
+def finish_todo(text):
+    store.write_json(store.TODO, {"items": [{**item, "done": True} if item["text"] == text else item for item in todos()]})
+
+
 @tool("todo", "todo")
 def todo(k, text):
     fresh = add_todos(k, text.split(";"))

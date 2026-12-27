@@ -204,3 +204,9 @@ def trim_log():
             part = LOG.with_suffix(".tmp")
             part.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in kept), encoding="utf-8")
             part.replace(LOG)
+
+
+def copy_log():
+    made = fresh(known("documents") / f"Zephyr activity {datetime.now():%Y-%m-%d}.txt")
+    made.write_text("\n\n".join(f"{line.get('at', '').replace('T', ' ')}\nAsked: {line.get('asked', '')}\nDid: {line.get('did', '')}\nResult: {line.get('result', '')}" for line in read_log()), encoding="utf-8")
+    return made

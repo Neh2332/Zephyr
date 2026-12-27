@@ -31,6 +31,7 @@ import intent
 import mastermind
 import mem
 import memory
+import safe
 import store
 import tone
 import updates
@@ -93,7 +94,9 @@ class Agent:
         self.brain.always_shot = settings["screenshots"] == "Always"
         self.brain.way = settings["claude"]
         self.brain.use_instant, self.mem.on = settings["instant"], settings["learn"]
-        self.ear.on = settings["only_mine"]
+        self.ear.on, self.brain.keep_log = settings["only_mine"], settings["log"]
+        self.pc.kit.mail, self.pc.kit.careful = settings["mail"], settings["careful"]
+        self.brain.set_careful(settings["careful"])
         if self.voice:
             if self.voice.microphone != settings["microphone"]:
                 self.voice.changed.set()
@@ -174,6 +177,10 @@ class Agent:
             threading.Thread(target=work, daemon=True).start()
 
     def lock_files(self):
+        try:
+            safe.trim_log()
+        except OSError:
+            logging.exception("The activity log couldn't be trimmed")
         for folder in [store.DATA, *([updates.CODE.parent] if updates.installed() else [])]:
             if folder.exists() and not store.lock_folder(folder):
                 logging.warning("%s couldn't be locked to this account", folder.name)

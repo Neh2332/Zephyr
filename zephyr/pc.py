@@ -682,7 +682,7 @@ class PC:
         if (what, detail) in self.agreed:
             self.commit(what)
             return
-        if not self.sure and not self.confirm(what, detail):
+        if (not self.sure or self.kit.careful) and not self.confirm(what, detail):
             self.check()
             raise PermissionError(f"The user said no to: {what}. Do not retry it another way.")
         self.check()
