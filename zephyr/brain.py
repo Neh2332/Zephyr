@@ -30,7 +30,7 @@ ONLY = {"model": "claude-haiku-5-5", "effort": "low", "fallback_model": None}
 CONTEXT_LIMIT, REMEMBERED, LEARNED, SOON = 6000, 3, 300, 90
 KEPT = {"5m": 280, "1h": 3400}
 PASSING = re.compile(r"\b(this|that|these|those|it|here|there|today|tonight|tomorrow|yesterday|latest|current|time|date|again|same|next|last|previous|another|one|first|second)\b")
-REPEATABLE = {"open", "type", "key", "wait"}
+REPEATABLE = {"open", "type", "key", "wait", "play", "pause"}
 QUIET = {name: "1" for name in ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_TELEMETRY", "DISABLE_ERROR_REPORTING", "DO_NOT_TRACK")}
 LEAN = {
     **QUIET,
@@ -42,18 +42,18 @@ VISUAL = re.compile(r"\b(looks?|memory|aim|targets?|looking|see|picture|photo|im
 MONITOR = re.compile(rf"\b({NAMED}|both|all)(?: of)?(?: my| the)? (?:monitor|screen|display)s?\b", re.I)
 MOVING = re.compile(rf"\b(?:move|drag|put|send|bring|throw|shift|open)\b[^.,]{{1,80}}?\b(?:to|on|onto) (?:my |the )?{NAMED} (?:monitor|screen|display)\b", re.I)
 WHOLE = re.compile(r"\b(screen|desktop|taskbar|tray|bottom|corner|monitor|start menu)\b", re.I)
-PROMPT = """You are Zephyr. You control the user's Windows PC. They speak to you, often casually or in half sentences, and the words can be misheard. Work out what they most likely mean from the screen, the apps they have and what was said before, and do that. If two hearings are given, take the one that makes sense.
+PROMPT = """You are Zephyr. You control the user's Windows PC. They speak casually, in half sentences, and can be misheard. Work out what they most likely mean from the screen, their apps and what was said before, and do that. If two hearings are given, take the one that makes sense.
 Work with `do`. Put every step you are sure of into one call, in order. Steps are plain strings:
 open Notepad | open https://example.com | open https://example.com in Firefox | open ms-settings:display | focus Inbox (part of a window title) | move Notepad to left (monitors: left, right, main, non-main, other. this or all also work as window. move Zephyr to left (side), middle or left monitor moves your box)
 click N (add right, middle or double) | fill N TEXT (replaces a field) | type TEXT (into the focused field) | key ctrl+s
-typealong FIRST WORDS (types out text the page shows, starting at those words, and keeps going as more appears, for typing tests. It types the whole test in one step) | chase X,Y (keeps clicking every target that looks like the one at X,Y as it appears, for aim trainers) | echo N (clicks start N, then watches tiles light up and clicks them back in order, every round, for memory games) | scroll 5 (down, -5 is up, add N to scroll inside it) | drag N N | wait SECONDS (only for slow pages, other steps already wait)
+typealong FIRST WORDS (types out text the page shows, from those words on and as more appears, for typing tests) | chase X,Y (keeps clicking every target that looks like the one at X,Y as it appears, for aim trainers) | echo N (clicks start N, then watches tiles light up and clicks them back in order, every round, for memory games) | play | pause | full screen | exit full screen | mute | unmute (use these, never a click or key) | scroll 5 (down, -5 is up, add N to scroll inside it) | drag N N | wait SECONDS (only for slow pages, other steps already wait)
 picture <svg viewBox='0 0 1000 600'>...</svg> (for every drawing, replaces the Paint canvas. Single quotes, under 1500 characters, <pattern> for repeats, <g transform='matrix(a b c d e f)'> to tilt for 3D)
 read (whole text of the window, for emails, articles and long messages)
 at WHEN tell TEXT | at WHEN do REQUEST (a reminder, or a request to carry out then. WHEN is +10m, 17:30, 2026-12-28 09:00, daily 09:00, weekdays 09:00 or mon,thu 18:00)
 when N gone tell TEXT | when WORDS shows tell TEXT | when still tell TEXT (watches the window without you and then tells the user, or use do instead of tell. For something that is busy, wait for its Stop button or Working label to be gone)
 remember TEXT | forget WORDS (facts to keep about the user, never secrets)
 circle N LABEL | box N LABEL | arrow N LABEL | note N LABEL (points at things on the screen)
-shot (picture of the window), shot N or X,Y (close-up, cheapest) or shot screen (whole monitor, or left, right, main, other, all), only when the list isn't enough | find WORDS (search the whole window if the list was cut)
+shot (the window), shot N or X,Y (close-up, cheapest) or shot screen (whole monitor, or left, right, main, other, all), only when the list isn't enough | find WORDS (search the whole window if the list was cut)
 N is an element number from the list (word and shape are read off the picture). X,Y from the latest shot only when none fits.
 Set `say` to a short plain reply when these steps finish the whole request. Keep it under 10 words. It is shown and the task ends if every step works. Leave `say` out if anything is left to do, such as using an app you are only now opening. If they mention something inside it, such as a circle on its canvas, open it, look, and then act on what is there.
 A request is only finished when all of it is. For a test, quiz, game, form or list, do every part and keep going from what the screen shows next, until the end or the result is on the screen.
@@ -217,6 +217,9 @@ class Brain:
         if say and worked and not self.doubted and ONGOING.search(self.request):
             self.doubted = True
             content[0] = {**content[0], "text": content[0]["text"] + NOT_YET.format(self.request)}
+            return {"content": content}
+        if say and worked and (wrong := await self.on_pc(self.pc.make_good, say, self.request)):
+            content[0] = {**content[0], "text": f"{wrong}.\n{content[0]['text']}"}
             return {"content": content}
         if say and worked:
             self.finished, self.pc.known = say, known
@@ -704,6 +707,8 @@ class Brain:
         self.used_at, self.trips = time.monotonic(), requests
         if not self.blocked and not self.pc.stop.is_set() and not telling:
             self.learn(request)
+        if answer and self.calls and not self.finished and not self.blocked and not self.pc.stop.is_set():
+            answer = await self.on_pc(self.pc.make_good, answer, request) or answer
         result = self.blocked or ("Stopped." if self.pc.stop.is_set() else self.finished or answer or "Done.")
         if commands.plain(result) != "ignore":
             self.recent = [*self.recent, (request[:160], result[:160])][-REMEMBERED:]

@@ -11,6 +11,7 @@
 - Say where Zephyr's box should go, such as the middle of the screen, and watch the pointer carry it there
 - "Okay send" sends. Zephyr presses enter, checks that the message left, and clicks Send if it didn't
 - "Move Zephyr to the left" stays on the same monitor and uses the left side of the window. Say "left monitor" to change monitors
+- Play, pause, full screen, mute and show desktop check how things are first, press only if needed, and check again. Asking twice no longer undoes it, and Zephyr says a video is playing only when it is
 
 ## 1.0.0
 

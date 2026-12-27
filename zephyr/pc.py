@@ -37,6 +37,7 @@ import pictures
 import reflex
 import shield
 import store
+import switches
 from sharing import KeysHeld, key_event, send
 
 SHOT = (1280, 720)
@@ -57,7 +58,7 @@ SEARCHES = re.compile(r"\b(?:search|find|filter|look up|address|url|password|sub
 WRITES = re.compile(r"\b(?:message|chat|reply|write|type|ask|prompt|compose|comment|body)\b", re.I)
 MAILS = re.compile(r"\b(?:gmail|outlook|proton ?mail|yahoo mail|mail|compose|inbox)\b", re.I)
 TERMINALS = {"cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "openconsole.exe", "conhost.exe", "tabby.exe", "wezterm-gui.exe", "mintty.exe"}
-TOUCHING = {"send", "typealong", "type", "fill", "picture", "drag", "chase", "echo"}
+TOUCHING = {"send", "switch", "typealong", "type", "fill", "picture", "drag", "chase", "echo"}
 LONGEST_READ = 6000
 EDITS = re.compile(r"\b(delete|remove|erase|format|replace)\b", re.I)
 PAINT = "mspaint.exe"
@@ -70,7 +71,7 @@ LISTED, CHANGES, FOUND, SPARSE = 90, 50, 30, 6
 CAPTIONS = {"Minimize", "Maximize", "Restore", "Close", "System"}
 FLAT = {"text", "image"}
 WATCHED = [code for code in range(1, 0xFF) if code not in (3, 7, 10, 11, 0x87, 0xA3, 0xFF)]
-AHEAD = {"typealong", "open", "focus", "move", "click", "fill", "type", "key", "scroll", "drag", "picture", "chase", "echo"}
+AHEAD = {"typealong", "switch", "open", "focus", "move", "click", "fill", "type", "key", "scroll", "drag", "picture", "chase", "echo"}
 QUIET = {"draw", "wait", "at", "when", "remember", "forget"}
 SHAPES = {"circle", "box", "arrow", "note"}
 SMALL_WORDS = {"the", "and", "for", "that", "this", "with", "then", "from", "into", "open", "click", "type", "please", "can", "you"}
@@ -239,6 +240,8 @@ def parse_step(step):
             raise ValueError("Nothing to type")
         return {"do": "type", "text": rest}
     rest = rest.strip()
+    if flip := switches.parse(step):
+        return flip
     words = re.sub(r"(\d)\s*,\s*(-?\d)", r"\1,\2", rest).split() if verb != "fill" else rest.split(None, 1)
     if verb in ("open", "focus", "key", "typealong") and rest:
         return {"do": verb, "text": rest}
@@ -390,6 +393,7 @@ class PC:
         self.tool, self.early, self.typed, self.agreed, self.only_watching, self.wrote, self.boxed_at = "", None, {}, set(), False, (0, "", 0.0), -1e9
         self.alerts, self.memory, self.mem, self.watch, self.unwatch = None, None, None, lambda found: None, lambda found: None
         self.journal, self.note, self.opened = [], history.Note(""), {}
+        self.turned, self.pressed, self.remarks = {}, set(), []
         self.shield, self.sites = shield.Shield(), {}
         self.forget()
 
@@ -561,6 +565,7 @@ class PC:
     def begin(self, again=False, gently=False):
         self.began_at = self.step_at = time.monotonic()
         self.held, self.agreed, self.journal, self.pictured = False, set(), [], None
+        self.turned, self.remarks = {}, []
         if again and self.alive(self.hwnd):
             return
         self.typed = {}
@@ -647,6 +652,8 @@ class PC:
         if kind in ("click", "fill"):
             name = self.elements[action["id"]].name[:60] if action.get("id") in self.elements else ""
             return f"{'Clicking' if kind == 'click' else 'Filling in'} {name}".strip()
+        if kind == "switch":
+            return switches.DOING[action["what"], action["on"]]
         return {"open": f"Opening {text}", "focus": f"Switching to {text}", "move": f"Moving {text} to the {action.get('to')} monitor", "type": f"Typing {text}", "key": f"Pressing {text}", "scroll": "Scrolling", "drag": "Dragging", "picture": "Drawing", "chase": "Hitting targets", "echo": "Watching the pattern", "typealong": "Typing what the page shows", "wait": "Waiting", "draw": "Pointing it out", "at": "Setting a reminder", "when": "Keeping an eye on it", "remember": "Remembering that", "forget": "Forgetting that", "send": "Sending it", "bar": "Moving my box"}[kind]
 
     def follow(self):
@@ -765,6 +772,7 @@ class PC:
     def run(self, steps):
         early, self.early = self.early or {"steps": [], "error": None}, None
         done, self.shapes, self.moved = len(early["steps"]), [], False
+        self.remarks = self.remarks if early["steps"] or early["error"] else []
         before = early["before"] if "before" in early else self.glimpse() if steps else None
         try:
             shot = find = ""
@@ -806,15 +814,17 @@ class PC:
         end, last = time.monotonic() + 0.7, actions[-1]["do"]
         self.pause(0.08)
         repainted = False
-        while self.scan_changes() == 0 and time.monotonic() < end:
+        while not self.remarks and self.scan_changes() == 0 and time.monotonic() < end:
             repainted = differs(before, self.glimpse())
             if repainted:
                 break
             self.pause(0.06)
         result = self.look(shot, find)
+        if self.remarks:
+            result[0]["text"] = " ".join([*dict.fromkeys(self.remarks)]) + "\n" + result[0]["text"]
         if repainted and not self.moved:
             result[0]["text"] = result[0]["text"].replace("No visible change.", "The list is the same, but the picture changed.")
-        return result, self.moved or repainted or last not in ("click", "fill", "drag")
+        return result, self.moved or repainted or bool(self.remarks) or last not in ("click", "fill", "drag")
 
     def read_page(self):
         hwnd = self.here()
@@ -1165,6 +1175,12 @@ class PC:
         spot, item, kind, name = self.target(action)
         hwnd, top = self.window_at(spot)
         self.pause(self.travel(spot))
+        plainly = (action.get("button") or "left") == "left" and (action.get("count") or 1) == 1
+        flip = switches.named(name) if item and kind in ("button", "checkbox", "menuitem") and plainly else None
+        if plainly and (now := self.already_flipped(action, item, name, flip)):
+            self.note.kind = "safe"
+            self.remarks.append(now)
+            return
         typed = self.typed.get(top, "")
         self.refuse(self.shield.click(name, kind, risk_of_click(name, exe_of(top), kind, bool(typed))))
         if re.fullmatch(r"(?:copy|cut)\b.{0,20}", name, re.I):
@@ -1193,6 +1209,162 @@ class PC:
         self.pause(0.12)
         self.hand_back(users)
         self.follow()
+        if flip:
+            self.confirm_flip(*flip, item)
+
+    def already_flipped(self, action, item, name, flip):
+        if flip and flip[0] == "full" and self.is_full() == flip[1]:
+            self.turned["full"] = flip[1]
+            return switches.NOW[flip] + "."
+        if not item:
+            return ""
+        listed, again = self.elements.get(action.get("id")), action.get("id") in self.pressed
+        self.pressed.add(action.get("id"))
+        try:
+            now = " ".join(shield.clean(item.CurrentName).split())[:300]
+            if switches.turned_over(name, now):
+                return f"\"{name[:60]}\" already says \"{now[:60]}\", so it wasn't pressed."
+            state = {0: " (off)", 1: " (on)"}.get(item.GetCurrentPropertyValue(30086), "")
+        except Exception:
+            return ""
+        if again and listed and listed.state in (" (on)", " (off)") and state and state != listed.state:
+            return f"\"{name[:60]}\" is already{state.replace('(', '').replace(')', '')}, so it wasn't pressed again."
+        return ""
+
+    def holds(self, read, on, longest):
+        until = time.monotonic() + longest
+        while True:
+            if read() == on:
+                self.pause(0.25)
+                if read() == on:
+                    return True
+            if time.monotonic() > until:
+                return False
+            self.pause(0.08)
+
+    def is_full(self):
+        now = self.front()
+        same = now and win32process.GetWindowThreadProcessId(now)[1] == self.pid
+        return switches.covers(self.hwnd) or bool(same) and switches.covers(now)
+
+    def confirm_flip(self, what, on, item):
+        if what == "full":
+            if not self.holds(self.is_full, on, 2.5):
+                return
+        else:
+            playing = self.session(on)
+            if not playing:
+                return
+            read = lambda: getattr(self.session(on), "playing", None)
+            if not self.holds(read, on, 1.5) and not (switches.steer(playing, on) and self.holds(read, on, 1.5)):
+                raise RuntimeError("It was pressed, but " + ("nothing started playing" if on else "it is still playing"))
+        self.turned[what] = on
+        self.remarks.append(switches.NOW[what, on] + ".")
+
+    def session(self, on, about=""):
+        return switches.pick(switches.sessions(), on, exe_of(self.hwnd), win32gui.GetWindowText(self.hwnd), about, BROWSERS)
+
+    def control(self, what):
+        found = [e for e in self.scan(self.hwnd).values() if e.kind in ("button", "checkbox", "menuitem") and (says := switches.named(e.name)) and says[0] == what]
+        marked = [e for e in found if "(" in e.name]
+        return marked[0] if marked else found[0] if len(found) == 1 else None
+
+    def press_control(self, control, on):
+        spot, users = ((control.rect[0] + control.rect[2]) // 2, (control.rect[1] + control.rect[3]) // 2), self.front()
+        self.pause(self.travel(spot))
+        try:
+            now = switches.named(control.item.CurrentName)
+        except Exception:
+            now = switches.named(control.name)
+        if now and now[1] != on:
+            return
+        self.show("press", spot)
+        if not self.use(control.item, "button", 1):
+            self.post_click(self.window_at(spot)[0], spot, "left", 1)
+        self.pause(0.12)
+        self.hand_back(users)
+        self.follow()
+
+    def turn_playing(self, on, about):
+        opening = any(n.what.startswith(("Opened", "Clicked", "Switched")) for n in self.journal[:-1])
+        until = time.monotonic() + (4 if on and opening else 0)
+        while True:
+            chosen, control = self.session(on, about), None
+            mine = chosen and switches.fits(chosen, exe_of(self.hwnd), win32gui.GetWindowText(self.hwnd))
+            if about != "music" and exe_of(self.hwnd) in BROWSERS and not (mine and mine[1]) or not chosen:
+                control = self.control("playing")
+            if chosen or control or time.monotonic() > until:
+                break
+            self.pause(0.2)
+        if not control and not chosen:
+            raise ValueError("I can't see anything to " + ("play" if on else "pause"))
+
+        def read():
+            if not control:
+                return getattr(self.session(on, about), "playing", None)
+            try:
+                says = switches.named(control.item.CurrentName)
+            except Exception:
+                says = None
+            return not says[1] if says else getattr(self.session(on, about), "playing", None)
+
+        ways = [lambda: self.press_control(control, on)] if control else [lambda: switches.steer(chosen, on)]
+        if control:
+            ways.append(lambda: (now := self.session(on, about)) and switches.steer(now, on))
+        else:
+            ways.append(lambda: (seen := self.control("playing")) and self.press_control(seen, on))
+        return read, ways
+
+    def turn_full(self, on):
+        press = lambda *codes: lambda: self.press([*codes])
+        button = lambda: (seen := self.control("full")) and self.press_control(seen, on)
+        seen = None if self.is_full() == on else self.control("full")
+        return self.is_full, [button, button] if seen and on else [press(122)] if on else [button, press(27), press(122)]
+
+    def bare(self):
+        return win32gui.GetClassName(win32gui.GetForegroundWindow()) in ("Progman", "WorkerW")
+
+    def do_switch(self, action):
+        what, on = action["what"], action["on"]
+        if what == "mute":
+            read, ways = switches.muted, [lambda: switches.mute(on)]
+        elif what == "desktop":
+            read, ways = self.bare, [lambda: self.press([91, 68])]
+        else:
+            self.guard()
+            read, ways = self.turn_playing(on, action.get("about", "")) if what == "playing" else self.turn_full(on)
+        was = read()
+        done = was == on
+        for way in ways if not done else []:
+            if read() != on:
+                way()
+            if done := self.holds(read, on, 2.5 if what == "full" else 1.5):
+                break
+        self.follow()
+        if not done:
+            raise RuntimeError({"playing": "It won't start playing" if on else "It is still playing", "full": "It didn't go full screen" if on else "It is still full screen"}.get(what, "It didn't change"))
+        self.turned[what] = on
+        self.remarks.append(switches.NOW[what, on] + ".")
+        if was == on:
+            self.note.kind = "safe"
+        elif what == "desktop":
+            self.note.sure(lambda: self.press([91, 68]))
+        else:
+            self.note.sure(lambda: self.do_switch({**action, "on": not on}))
+
+    def make_good(self, say, request):
+        claimed = switches.claim(say, request, win32gui.GetWindowText(self.hwnd) if self.hwnd else "")
+        if not claimed:
+            return ""
+        try:
+            self.carry_out({"do": "switch", "what": claimed[0], "on": claimed[1], "about": ""})
+        except Stopped:
+            raise
+        except Exception as error:
+            return str(error)
+        if self.note.kind == "safe" and self.note in self.journal:
+            self.journal.remove(self.note)
+        return ""
 
     def use(self, item, kind, count):
         core = auto.uiautomation._AutomationClient.instance().UIAutomationCore
@@ -1540,7 +1712,12 @@ class PC:
         if exe_of(hwnd) == PAINT and normal_combo(action["text"]) in ("ctrl+a", "ctrl+v"):
             self.tool = ""
         combo = normal_combo(action["text"])
-        codes = parse_keys(combo)
+        codes, what = parse_keys(combo), switches.KEYS.get(combo)
+        typing = len(combo) == 1 or combo == "space"
+        if what in self.turned and not (typing and self.text_box()) and (what == "playing" or self.is_full() == self.turned[what]):
+            self.note.kind = "safe"
+            self.remarks.append(switches.NOW[what, self.turned[what]] + f", so {combo} wasn't pressed.")
+            return
         self.shield_key(combo, hwnd)
         self.weigh_key(combo, hwnd)
         if risk_of_keys(combo, exe_of(hwnd), win32gui.GetWindowText(hwnd)):
@@ -1556,6 +1733,11 @@ class PC:
         self.press(codes)
         self.pause(0.12)
         self.follow()
+        if what == "full" and not typing:
+            before = self.turned.get("full")
+            self.pause(0.6)
+            if self.is_full() and not before:
+                self.turned["full"] = True
 
     def do_bar(self, action):
         was = store.load_settings()["place"]
@@ -1882,7 +2064,7 @@ class PC:
         return self.numbers.setdefault(key, len(self.numbers) + 1)
 
     def read_elements(self, find=""):
-        self.elements = {}
+        self.elements, self.pressed = {}, set()
         others, lines = self.others(), [self.headline()]
         if self.locked():
             self.forget()

@@ -5,6 +5,7 @@ from urllib.parse import quote_plus
 
 import alerts
 import memory
+import switches
 from monitors import NAMED, spot_of
 
 POLITE = re.compile(r"^(?:(?:hey |ok |okay )?zephyr\b|please\b|can you\b|could you\b|would you\b|just\b|now\b|okay\b|ok\b|so\b|i want you to\b)\s*|\s*(?:please|for me|thanks|thank you|now)$")
@@ -14,13 +15,11 @@ KEYS = {
     "new tab": "ctrl+t", "open a new tab": "ctrl+t", "next tab": "ctrl+tab", "previous tab": "ctrl+shift+tab", "reopen tab": "ctrl+shift+t", "reopen the last tab": "ctrl+shift+t",
     "close tab": "ctrl+w", "close this tab": "ctrl+w", "close the tab": "ctrl+w", "close this window": "alt+f4", "close the window": "alt+f4", "close this app": "alt+f4", "new window": "ctrl+n",
     "go back": "alt+left", "go forward": "alt+right", "refresh": "f5", "refresh the page": "f5", "refresh this page": "f5", "reload": "f5", "reload the page": "f5",
-    "zoom in": "ctrl+plus", "zoom out": "ctrl+minus", "full screen": "f11", "go full screen": "f11", "go to the top": "ctrl+home", "scroll to the top": "ctrl+home", "go to the bottom": "ctrl+end", "scroll to the bottom": "ctrl+end",
-    "maximize": "win+up", "maximize this": "win+up", "maximize this window": "win+up", "maximize the window": "win+up", "show desktop": "win+d", "show the desktop": "win+d", "minimize everything": "win+d",
+    "zoom in": "ctrl+plus", "zoom out": "ctrl+minus", "go to the top": "ctrl+home", "scroll to the top": "ctrl+home", "go to the bottom": "ctrl+end", "scroll to the bottom": "ctrl+end",
+    "maximize": "win+up", "maximize this": "win+up", "maximize this window": "win+up", "maximize the window": "win+up",
     "snap left": "win+left", "snap right": "win+right", "take a screenshot": "win+shift+s", "open notifications": "win+a", "open the start menu": "win",
     "volume up": "volumeup*5", "turn it up": "volumeup*5", "turn the volume up": "volumeup*5", "turn up the volume": "volumeup*5",
     "volume down": "volumedown*5", "turn it down": "volumedown*5", "turn the volume down": "volumedown*5", "turn down the volume": "volumedown*5",
-    "mute": "volumemute", "unmute": "volumemute", "mute the sound": "volumemute",
-    "play": "playpause", "pause": "playpause", "pause the music": "playpause", "play the music": "playpause", "pause the video": "playpause", "play the video": "playpause", "resume": "playpause",
     "next song": "nexttrack", "skip this song": "nexttrack", "skip": "nexttrack", "previous song": "prevtrack",
     "press enter": "enter", "press escape": "esc", "press tab": "tab", "press space": "space", "press backspace": "backspace",
 }
@@ -336,7 +335,7 @@ def early(text, apps):
     found = match(text, apps)
     if not found or found[0] != "steps":
         return None
-    safe = all(step.startswith(("open ", "move ", "scroll ", "key volume")) and "://" not in step for step in found[1])
+    safe = all(step.startswith(("open ", "move ", "scroll ", "key volume", "mute", "unmute")) and "://" not in step for step in found[1])
     return found[1] if safe else None
 
 
@@ -416,6 +415,8 @@ def match(text, apps):
         return "getupdate", None, "Checking for a new version"
     if said in SETTINGS:
         return "settings", None, "Opened my settings"
+    if flip := switches.spoken(said):
+        return "steps", [flip[0]], flip[1]
     if said in KEYS:
         combo, _, times = KEYS[said].partition("*")
         return "steps", [f"key {combo}"] * int(times or 1), "Done"
