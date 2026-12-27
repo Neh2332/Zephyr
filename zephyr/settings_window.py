@@ -17,6 +17,7 @@ import desk
 import mastermind
 import safe
 import store
+import tongues
 import updates
 from bar import Press, Wave, accent_fill
 from glass import Glass, paint_panel
@@ -726,6 +727,24 @@ class SettingsWindow(QWidget):
         self.mic_pick.setIconSize(QSize(14, 14))
         self.mic_pick.clicked.connect(lambda: self.mic_menu.popup(self.mic_pick.mapToGlobal(QPoint(0, self.mic_pick.height() + 4))))
         self.row(column, "Microphone", "Windows default follows whatever you plug in.", self.mic_pick)
+        self.language_menu = soften(QMenu(self))
+        self.language_menu.aboutToShow.connect(self.list_languages)
+        self.language_pick = QPushButton()
+        self.language_pick.setObjectName("plain")
+        self.language_pick.setFixedSize(264, 34)
+        self.language_pick.setLayoutDirection(Qt.RightToLeft)
+        self.language_pick.setIconSize(QSize(14, 14))
+        self.language_pick.clicked.connect(lambda: self.language_menu.popup(self.language_pick.mapToGlobal(QPoint(0, self.language_pick.height() + 4))))
+        self.row(column, "Language you speak", "Any language but English needs the Best model, and everything you say while listening is on goes to Claude, so it uses more tokens.", self.language_pick)
+        self.show_language()
+        self.own_words = QLineEdit(self.settings["words"])
+        self.own_words.setObjectName("field")
+        self.own_words.setAccessibleName("Words to listen for")
+        self.own_words.setPlaceholderText("Names, products, job words")
+        self.own_words.setMaxLength(1500)
+        self.own_words.setFixedSize(264, 36)
+        self.own_words.editingFinished.connect(self.keep_words)
+        self.row(column, "Words to listen for", "Names and job words Zephyr should spell right in English, with commas between them. They stay on this PC.", self.own_words)
         self.row(column, "Understanding", "Best hears mumbled and half-said words much better and uses about 1.7 GB of graphics memory. Light frees that up for games.", self.choices("Understanding", "hearing", store.HEARING))
         self.row(column, "Listening key", "Turns listening on and off. While it's on, Zephyr does what you say.", self.choices("Listening key", "talk_key", store.TALK_KEYS))
         self.row(column, "Wait after you stop talking", "Zephyr answers sooner when a sentence sounds finished, and waits longer when you stop halfway.", self.choices("Wait after you stop talking", "silence", store.SILENCE))
@@ -879,6 +898,19 @@ class SettingsWindow(QWidget):
             self.restyle()
         if key == "microphone":
             self.show_mic()
+        if key == "language":
+            self.show_language()
+
+    def list_languages(self):
+        self.language_menu.clear()
+        for name in tongues.NAMES:
+            action = self.language_menu.addAction(name, lambda chosen=name: self.changed.emit("language", chosen))
+            if name == self.settings["language"]:
+                action.setIcon(icon("check", self.colors["strong"]))
+
+    def show_language(self):
+        self.language_pick.setText(self.settings["language"])
+        self.language_pick.setAccessibleName(f"Language you speak: {self.settings['language']}")
 
     def list_mics(self):
         self.mic_menu.clear()
@@ -906,6 +938,9 @@ class SettingsWindow(QWidget):
 
     def count_notes(self):
         self.count.setText(f"{len(self.notes.toPlainText().strip())} of 2000 characters")
+
+    def keep_words(self):
+        self.changed.emit("words", self.own_words.text().strip())
 
     def keep_notes(self):
         text = self.notes.toPlainText().strip()[:2000]
@@ -968,6 +1003,7 @@ class SettingsWindow(QWidget):
             self.show_notes(self.reading)
         self.color_tabs()
         self.mic_pick.setIcon(icon("down", c["second"]))
+        self.language_pick.setIcon(icon("down", c["second"]))
         self.show_mic()
         for button, name in self.frame_buttons:
             button.setIcon(icon(name, c["second"]))
@@ -994,6 +1030,7 @@ class SettingsWindow(QWidget):
 
     def closeEvent(self, event):
         self.keep_notes()
+        self.keep_words()
         if self.testing:
             self.stopped.emit()
         super().closeEvent(event)

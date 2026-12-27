@@ -132,6 +132,7 @@ def kept_awake(microphone):
 
 
 class Voice:
+    language, sharp, partly = "en", None, None
     urgent = staticmethod(lambda _: False)
 
     talking = staticmethod(lambda _: None)
@@ -139,7 +140,7 @@ class Voice:
 
     def __init__(self, level=lambda _: None):
         self.level = level
-        self.microphone, self.silence, self.tidy, self.names = "", SILENCE["Normal"], True, []
+        self.microphone, self.silence, self.tidy, self.names, self.language = "", SILENCE["Normal"], True, [], "en"
         self.changed, self.span = threading.Event(), (0.0, 0.0)
         transcribe_cpp.set_log_callback(lambda *_: None)
         self.speech_model = transcribe_cpp.Model(str(MODELS / SPEECH))
@@ -159,14 +160,18 @@ class Voice:
         if on and not self.sharp and not missing_models((SHARP,)):
             model = transcribe_cpp.Model(str(MODELS / SHARP))
             session, silence = model.session(), np.zeros(RATE * 3, np.float32)
-            session.run(silence, language="en")
+            session.run(silence, language=self.language)
             began = time.monotonic()
-            session.run(silence, language="en")
-            if time.monotonic() - began < TOO_SLOW:
+            session.run(silence, language=self.language)
+            if time.monotonic() - began < TOO_SLOW or self.language != "en":
                 self.sharp_model, self.sharp = model, session
         elif not on and self.sharp:
             self.sharp = self.sharp_model = None
         return bool(self.sharp)
+
+    @property
+    def foreign(self):
+        return self.language != "en" and bool(self.sharp)
 
     def transcribe(self, audio, names=True):
         return self.words.run(audio, vocabulary=(self.names or None) if names else None).text.strip()
@@ -176,7 +181,7 @@ class Voice:
         if not session:
             return ""
         try:
-            return session.run(audio, language="en").text.strip()
+            return session.run(audio, language=self.language).text.strip()
         except transcribe_cpp.TranscribeError:
             return ""
 
@@ -187,6 +192,8 @@ class Voice:
             return None
 
     def start_reading(self, audio):
+        if self.foreign:
+            return self.thinker.submit(self.read_closely, audio), None, self.judge.submit(self.finished_talking, audio) if self.turn else None
         return (
             self.writer.submit(self.transcribe, audio),
             self.thinker.submit(self.read_closely, audio) if self.sharp else None,
@@ -227,15 +234,15 @@ class Voice:
         return text
 
     def words_in(self, audio, closely=False):
-        found = self.thinker.submit(self.read_closely, audio).result() if closely and self.sharp else ""
-        return found or self.writer.submit(self.transcribe, audio, False).result()
+        found = self.thinker.submit(self.read_closely, audio).result() if (closely or self.foreign) and self.sharp else ""
+        return found or "" if self.foreign else found or self.writer.submit(self.transcribe, audio, False).result()
 
     def timed(self, audio):
         def read(session, **ways):
             return [(word.text, word.t0_ms / 1000, word.t1_ms / 1000) for word in session.run(audio, timestamps="word", **ways).words]
         try:
             if session := self.sharp:
-                return self.thinker.submit(read, session, language="en").result()
+                return self.thinker.submit(read, session, language=self.language).result()
         except transcribe_cpp.TranscribeError:
             pass
         return self.writer.submit(read, self.words).result()
@@ -304,7 +311,7 @@ class Voice:
                     quiet += 512 / RATE
             if mine and spoke and quiet >= HEAD_START and not early:
                 early = self.start_reading(np.concatenate(chunks))
-            if mine and self.partly and not self.behind and voiced >= SURE and quiet < 0.1 and parted + PARTLY <= total < PARTLY_UNTIL and (not part or part.done()):
+            if mine and self.partly and not self.foreign and not self.behind and voiced >= SURE and quiet < 0.1 and parted + PARTLY <= total < PARTLY_UNTIL and (not part or part.done()):
                 part, parted = self.writer.submit(self.read_partly, np.concatenate(chunks)), total
             if spoke and (self.enough(early, quiet, self.silence) if mine else quiet >= silence):
                 break

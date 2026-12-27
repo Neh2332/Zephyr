@@ -34,6 +34,7 @@ import memory
 import safe
 import store
 import tone
+import tongues
 import updates
 import voice
 from brain import Brain, plan_used
@@ -71,7 +72,7 @@ class Agent:
         self.voice, self.task, self.last_esc, self.about = None, None, 0.0, ""
         self.newer, self.updating = False, threading.Lock()
         self.listening, self.off, self.hearing = threading.Event(), threading.Event(), False
-        self.asleep, self.ear_off = False, threading.Event()
+        self.asleep, self.ear_off, self.app_names = False, threading.Event(), []
         self.waiting, self.lining_up, self.last_reply = deque(maxlen=5), threading.RLock(), ""
         self.question, self.answered, self.reply, self.deciding = threading.Event(), threading.Event(), "", False
         self.asking, self.testing, self.asked_at = threading.Lock(), False, 0.0
@@ -97,18 +98,23 @@ class Agent:
         self.ear.on, self.brain.keep_log = settings["only_mine"], settings["log"]
         self.pc.kit.mail, self.pc.kit.careful = settings["mail"], settings["careful"]
         self.brain.set_careful(settings["careful"])
+        tongues.now = settings["language"]
         if self.voice:
             if self.voice.microphone != settings["microphone"]:
                 self.voice.changed.set()
             self.voice.microphone, self.voice.tidy = settings["microphone"], settings["tidy_speech"]
-            self.voice.silence = store.SILENCE[settings["silence"]]
-            if bool(self.voice.sharp) != (settings["hearing"] == "Best") and not self.sharpening.locked():
+            self.voice.silence, self.voice.language = store.SILENCE[settings["silence"]], tongues.NAMES[settings["language"]]
+            self.voice.names = [*store.own_words(settings), *self.app_names]
+            if bool(self.voice.sharp) != self.hears_closely() and not self.sharpening.locked():
                 threading.Thread(target=self.sharpen, daemon=True).start()
+
+    def hears_closely(self):
+        return self.settings["hearing"] == "Best" or self.settings["language"] != "English"
 
     def sharpen(self):
         with self.sharpening:
             try:
-                wanted = self.settings["hearing"] == "Best"
+                wanted = self.hears_closely()
                 if wanted and voice.missing_models((voice.SHARP,)):
                     voice.fetch_models(lambda share: self.show("fetching", share), (voice.SHARP,))
                     self.show("fetching", 1.0)
@@ -201,7 +207,8 @@ class Agent:
             self.voice.urgent = lambda text: self.busy() and not self.call and commands.stopping(text) is not None
             self.apply(self.settings)
             apps.join(20)
-            self.voice.names = [name for name in commands.names_to_hear(self.pc.apps) if not name.startswith("Open ")]
+            self.app_names = [name for name in commands.names_to_hear(self.pc.apps) if not name.startswith("Open ")]
+            self.voice.names = [*store.own_words(self.settings), *self.app_names]
         except Exception as error:
             logging.exception("Speech did not start")
             self.show("notice", f"Talking isn't available, but you can type. {error}")
@@ -635,8 +642,8 @@ class Agent:
         elif self.question.is_set():
             self.on_answer(text)
         elif said and (said not in commands.NOISE or self.last_reply.endswith("?")):
-            meant = "request" if self.last_reply.endswith("?") else commands.meant(text)
-            if meant == "talk" or not self.wanted(text):
+            meant, foreign = "request" if self.last_reply.endswith("?") else commands.meant(text), self.settings["language"] != "English"
+            if not foreign and (meant == "talk" or not self.wanted(text)):
                 return
             with self.lining_up:
                 if self.busy():

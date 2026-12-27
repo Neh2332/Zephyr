@@ -7,6 +7,7 @@ import alerts
 import kit
 import memory
 import switches
+import tongues
 from monitors import NAMED, spot_of
 
 POLITE = re.compile(r"^(?:(?:hey |ok |okay )?zephyr\b|please\b|can you\b|could you\b|would you\b|just\b|now\b|okay\b|ok\b|so\b|i want you to\b)\s*|\s*(?:please|for me|thanks|thank you|now)$")
@@ -165,6 +166,8 @@ def sounds_like(name, apps):
 
 def stopping(text):
     parts = [" ".join(part.split()) for part in re.split(r"[.,!?;:]+(?:\s+|$)|\s+and then\s+|\s+and\s+|\s+then\s+", text.replace("\u2019", "'")) if part.strip()]
+    if tongues.stops(text):
+        return ""
     first = next((place for place, part in enumerate(parts) if not CALMING.fullmatch(part)), None)
     if first is None:
         return None
@@ -219,7 +222,7 @@ def fix_names(text, apps):
 def verdict(text):
     said = plain(text)
     found = ANSWER.fullmatch(said)
-    return "" if not found else "yes" if found["yes"] else "no"
+    return tongues.verdict(text) if not found else "yes" if found["yes"] else "no"
 
 
 def called(text):

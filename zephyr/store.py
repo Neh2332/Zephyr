@@ -10,6 +10,8 @@ from pathlib import Path
 import pywintypes
 import win32cred
 
+import tongues
+
 DATA = Path(os.environ["LOCALAPPDATA"]) / "Zephyr"
 SETTINGS = DATA / "settings.json"
 USAGE = DATA / "usage.json"
@@ -50,6 +52,8 @@ DEFAULTS = {
     "learn": True,
     "only_mine": True,
     "claude": "key",
+    "language": "English",
+    "words": "",
     "mail": "Gmail",
     "careful": False,
     "log": True,
@@ -60,7 +64,7 @@ SHORTCUTS = {"Ctrl+Shift+Space": 6, "Ctrl+Alt+Space": 3}
 SPEEDS = ("Deliberate", "Balanced", "Fast")
 HEARING = ("Best", "Light")
 SCREENSHOTS = ("When needed", "Always")
-CHOICES = {"speed": SPEEDS, "theme": ("Dark", "Light"), "shortcut": SHORTCUTS, "talk_key": TALK_KEYS, "silence": SILENCE, "screenshots": SCREENSHOTS, "hearing": HEARING, "claude": ("key", "plan"), "mail": ("Gmail", "Outlook", "Outlook for work")}
+CHOICES = {"speed": SPEEDS, "theme": ("Dark", "Light"), "shortcut": SHORTCUTS, "talk_key": TALK_KEYS, "silence": SILENCE, "screenshots": SCREENSHOTS, "hearing": HEARING, "claude": ("key", "plan"), "language": tuple(tongues.NAMES), "mail": ("Gmail", "Outlook", "Outlook for work")}
 writing = threading.Lock()
 
 
@@ -102,6 +106,10 @@ def load_settings():
         if (key in CHOICES and settings[key] not in CHOICES[key]) or (value is not None and type(settings[key]) is not type(value)):
             settings[key] = value
     return settings
+
+
+def own_words(settings):
+    return [word for word in dict.fromkeys(" ".join(part.split())[:40] for part in settings["words"].replace("\n", ",").split(",")) if word][:60]
 
 
 def save_settings(settings):
