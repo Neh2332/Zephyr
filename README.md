@@ -72,6 +72,16 @@ Anthropic bills your key for what Zephyr uses. Set a spending limit in the Claud
 | **Your ways** | "From now on, open links in Firefox" · "I prefer dark mode" · "What have you learned about me?" |
 | **Corrections** | "No, the other one" · "I meant Notepad" |
 | **Undo** | "Undo what you just did" · "What did you just do?" · "Show me your history" |
+| **Files** | "Find the invoice from March" · "Rename these photos by date" · "Put these PDFs together" |
+| **Papers** | "Compare these two contracts" · "Add up the totals in this spreadsheet" |
+| **Video and pictures** | "Cut the silence out of my newest video" · "Add captions" · "Make these pictures 1080 wide" |
+| **Email and calendar** | "Draft an email to Sam saying I'll be late" · "Put lunch with Sam on my calendar for Friday at 1" (you press Send or Save) |
+| **To-dos** | "Add call the bank to my to-do list" · "Turn my last call into to-dos" |
+| **Research** | "Look up the three best paper cutters and write a report with sources" |
+| **Forms and tables** | "Fill in this form from clients.xlsx" · "Save this table to Excel" (it never submits a form) |
+| **Routines** | "Let me show you how to file an invoice" · "Do the invoice routine for every row" |
+| **Print, scan and codes** | "Print the quote" · "Read this QR code" |
+| **Commands and app scripts** | "Run the command git status" · "Use a script to export every layer in Photoshop" (you see and approve each one) |
 | **Drawing** | "Draw me a 3D chessboard in Paint" |
 | **Reaction games** | "Do the aim trainer" · "Do the sequence memory test" |
 
@@ -143,6 +153,8 @@ Zephyr-Mem learns how you like things done while you use Zephyr. There is nothin
   </tr>
 </table>
 
+Under **Voice**, pick the language you speak and list names and job words Zephyr should spell right. Zephyr understands English, French, German, Italian, Spanish, Portuguese, Greek, Dutch, Polish, Mandarin, Japanese, Korean, Vietnamese and Arabic. It understands what you say in them. It does not translate.
+
 ## Privacy and safety
 
 | Stays on your PC | Goes to Claude |
@@ -154,6 +166,10 @@ Zephyr-Mem learns how you like things done while you use Zephyr. There is nothin
 | | A masterminding session's text as you talk, with notes from earlier sessions and what it learned about how you think |
 | | A call's text, once, for the summary, and its recent lines if you ask for something during it |
 
+- File, video, scan and code work runs on your PC. Claude gets the names, text or numbers it needs to answer you, and still pictures from a video only if you ask what is in it.
+- **Careful mode** (Settings, General) swaps emails, phone, card and ID numbers for marks such as [email 1] before anything goes to Claude, sends no pictures, always asks before it sends anything, and turns off commands and app scripts. It finds these by their shape, so names, addresses and unusual formats still go through.
+- The **activity log** keeps 90 days of what was asked and done, with emails and long numbers left out. You can check it, save a copy, delete it or turn it off.
+- It only opens files in your Desktop, Documents, Downloads, Pictures, Videos, Music and OneDrive folders. It makes new files instead of changing yours, and leaves out files that look like sign-ins or keys.
 - Usage statistics and crash reports, which Claude's engine normally sends to outside logging services, are turned off.
 - It only ever uses Claude Haiku 5.5 at low effort, and stops if another model answers.
 - It uses only the API key you paste. The key is kept in Windows Credential Manager and only goes to Anthropic. Keys in your environment are ignored.
@@ -219,6 +235,17 @@ zephyr/               the app
   memory.py           saved facts
   mem.py              Zephyr-Mem: how you like things done
   history.py          what Zephyr did and how to take it back
+  kit.py tools.py     the file and desk tools, and which hint a request needs
+  safe.py             which files may be opened, careful mode, the activity log
+  files.py            finds, renames, sorts and converts files
+  papers.py           PDF, Word, Excel and PowerPoint
+  media.py            video, sound and pictures
+  desk.py             drafts, to-dos, research, forms, printing, scanning, codes
+  workshop.py         commands and app scripts you approve
+  routines.py         learns a job by watching and repeats it
+  skills.py           one line of tips about the app in front
+  switches.py         play, full screen and mute, checked before and after
+  tongues.py          spoken languages, with their yes, no and stop
   store.py            settings and usage on disk
   bar.py              the bar
   settings_window.py  settings
@@ -253,6 +280,9 @@ The installed app looks for a new release every half hour without using Claude. 
 - While listening is on, Zephyr skips about 6 in 10 things said to other people before they reach Claude. Claude checks the rest, which uses tokens. A request is skipped about 1 time in 100. Say it again, start with "Zephyr", or press **That was for me** under Settings, History.
 - Sent messages and saved files can't be taken back. After a restart, undo needs Claude to work out the steps.
 - Risky actions are recognized by name, so an icon with no label can get past the check.
+- In languages other than English, instant commands are off and everything said while listening is on goes to Claude, so it costs more. The guard reads requests best in English and can block more than it should.
+- App scripts for Photoshop, Illustrator, AutoCAD and Blender, printing and scanning have only been tested with stand-ins, not the real apps and machines.
+- A routine learned by watching needs the same buttons to be there. It stops and says so when one is missing.
 - Some apps and most games ignore its clicks. Windows running as administrator are out of reach.
 - Windows has one keyboard focus. When Zephyr has to type, it waits for a gap and holds your keys for a moment.
 - Password manager apps are blacked out in screenshots. Browser extension popups are not.
@@ -267,6 +297,8 @@ Found a hole? Please report it privately. See [SECURITY.md](SECURITY.md).
 Bug reports and changes are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
 
 ## Credits
+
+Video and sound work uses [FFmpeg](https://ffmpeg.org/), which `uv sync` downloads with [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg). That FFmpeg build is under the GPL and runs as its own program. It is not in this repository. If you share a built copy of Zephyr, the GPL applies to the FFmpeg inside it.
 
 Speech is understood by these models. Zephyr downloads them from [Hugging Face](https://huggingface.co/handy-computer) on first start, and each keeps its own license:
 

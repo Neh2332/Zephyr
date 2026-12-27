@@ -12,6 +12,17 @@
 - "Okay send" sends. Zephyr presses enter, checks that the message left, and clicks Send if it didn't
 - "Move Zephyr to the left" stays on the same monitor and uses the left side of the window. Say "left monitor" to change monitors
 - Play, pause, full screen, mute and show desktop check how things are first, press only if needed, and check again. Asking twice no longer undoes it, and Zephyr says a video is playing only when it is
+- Minimizing Zephyr turns listening off until you open it and turn it on again
+- Files: find, search inside, rename, sort, convert and zip, always as new files
+- Papers: read, join, split, compare and total PDF, Word, Excel and PowerPoint files
+- Media: cut, caption, reshape and clean up video and sound, and change many pictures at once
+- Email and calendar drafts you send yourself, a to-do list, research with checked sources, and your writing style
+- Forms filled from a spreadsheet, tables saved from any page, printing, scanning, barcodes and QR codes
+- Routines: show Zephyr a job once and it repeats it, also for every row of a spreadsheet. It can carry on after a stop
+- Double, right and middle clicks, held keys, long drags and curved lines, always with a pointer you can see
+- Commands and scripts for creative apps, each shown to you and run only after a yes
+- 14 spoken languages, and a list of your own names and job words
+- Careful mode, which hides emails and numbers and sends no pictures, and an activity log kept on your PC
 
 ## 1.0.0
 

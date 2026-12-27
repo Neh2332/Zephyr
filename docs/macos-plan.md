@@ -63,6 +63,16 @@ Windows code is moved first, with no change in what it does. All Windows tests a
 | Typing tests (`alongside.py`) | text ranges | text ranges in the Accessibility tree, Vision when there are none | to prove |
 | Aim trainer and memory games (`reflex.py`) | fast screen grabs | ScreenCaptureKit stream, 60 pictures a second | documented, speed to prove |
 
+### Files, papers and other jobs
+
+| Feature | Windows now | Mac way | Confidence |
+| --- | --- | --- | --- |
+| Files, papers, video, pictures, codes, routines, to-dos | shared Python, ffmpeg | shared, with the Mac's own folder names and Trash | to prove |
+| Printing and scanning | Windows printing and WIA | `lp` and Image Capture | documented |
+| Approved commands | PowerShell | zsh, with its own list of refused commands | to prove |
+| Scripts for creative apps | COM | AppleScript, and Blender the same way | documented |
+| Languages, careful mode, activity log | shared | shared, no change | tested on Windows |
+
 ### Acting
 
 Zephyr's orange pointer is a drawing on both systems. On a Mac the click takes the first of these that works, and checks the screen after each one:
@@ -148,7 +158,7 @@ Claude and the instant commands keep saying keys the Windows way, and the Mac fi
 | Updates (`updates.py`, `launch.py`, `update.py`) | see below | to prove |
 | Reduce motion and reduce transparency | read from the Mac's own settings | documented |
 
-Every setting carries over: `speed`, `theme`, `shortcut`, `talk_key`, `instructions`, `place`, `microphone`, `silence`, `tidy_speech`, `instant`, `flow`, `screenshots`, `chime`, `hearing`, `learn`, `only_mine`, `claude`. Only `talk_key` has a different default.
+Every setting carries over: `speed`, `theme`, `shortcut`, `talk_key`, `instructions`, `place`, `microphone`, `silence`, `tidy_speech`, `instant`, `flow`, `screenshots`, `chime`, `hearing`, `learn`, `only_mine`, `claude`, `language`, `words`, `mail`, `careful`, `log`. Only `talk_key` has a different default.
 
 ### Not the same on a Mac
 
