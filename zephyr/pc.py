@@ -31,6 +31,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 import alerts
 import alongside
 import commands
+import desk
 import eyes
 import files
 import history
@@ -906,6 +907,29 @@ class PC:
         self.shield.saw(self.place(hwnd), text)
         more = f"\n{len(text) - LONGEST_READ} more characters not shown. Use find to search them." if len(text) > LONGEST_READ else ""
         return [{"type": "text", "text": f"{self.headline()}\nText of the window:\n{text[:LONGEST_READ] or 'None that can be read. Ask for a shot.'}{more}"}]
+
+    def words_on_page(self):
+        return names_in(self.here(), True) or []
+
+    def grid(self):
+        client = auto.uiautomation._AutomationClient.instance()
+        api, core = client.IUIAutomation, client.UIAutomationCore
+        request = api.CreateCacheRequest()
+        for prop in (30005, 30064, 30065):
+            request.AddProperty(prop)
+        hwnd, best = self.here(), []
+        try:
+            tables = api.ElementFromHandle(page_of(hwnd) or hwnd).FindAll(core.TreeScope_Descendants, api.CreatePropertyCondition(30030, True))
+            for table in (tables.GetElement(at) for at in range(min(tables.Length, 30))):
+                cells = table.FindAllBuildCache(core.TreeScope_Descendants, api.CreatePropertyCondition(30029, True), request)
+                found = []
+                for at in range(min(cells.Length, 20000)):
+                    cell = cells.GetElement(at)
+                    found.append((cell.GetCachedPropertyValue(30064), cell.GetCachedPropertyValue(30065), " ".join(shield.clean(cell.CachedName).split())))
+                best = max(best, found, key=len)
+        except Exception:
+            return best
+        return best
 
     def glimpse(self):
         picture = self.portrait(self.here())

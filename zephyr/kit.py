@@ -82,6 +82,7 @@ class Kit:
     def __init__(self, pc):
         self.pc, self.offered, self.made_at, self.made = pc, set(), 0.0, []
         self.hear, self.careful, self.picture, self.why, self.read, self.teacher = None, False, None, "", False, None
+        self.mail, self.facts = "Gmail", []
 
     def ended(self, steps):
         return all(step.startswith("tool ") for step in steps)

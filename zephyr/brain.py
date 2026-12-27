@@ -17,6 +17,7 @@ from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, ClaudeSDKClie
 
 import alerts
 import commands
+import desk
 import history
 import kit
 import mem
@@ -763,6 +764,8 @@ class Brain:
             aside.append(self.already)
         if tools := kit.hint(request):
             aside.append(tools)
+        if own := desk.own_style(request):
+            aside.append(own)
         facts = self.pc.memory.matching(request) if self.pc.memory else []
         if self.pc.mem and (known := self.pc.mem.recall(request, facts, renewed)):
             aside.append(known)

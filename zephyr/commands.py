@@ -414,7 +414,7 @@ def match(text, apps):
     rule = FROM_NOW.fullmatch(FILLER.sub("", said))
     if rule and re.match(rf"(?:please )?(?:always|never|don't|do not|when i|if i|{VERBS})\b", rule["what"]) and len(said.split()) < 25:
         return "rule", text, "Got it. I'll do that from now on"
-    if said.endswith("routine") and (step := kit.spoken(text)):
+    if said.endswith(("routine", "writing style", "how i write")) and (step := kit.spoken(text)):
         return "steps", [step], "Done"
     fact = memory.spoken(text)
     if fact:
