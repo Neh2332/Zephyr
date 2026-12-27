@@ -15,7 +15,7 @@ HERE = Path(__file__).parent
 SOURCE = HERE / "zephyr"
 sys.path.insert(0, str(SOURCE))
 OUT, APP = HERE / "build", Path(os.environ["LOCALAPPDATA"]) / "Programs/Zephyr"
-CODE = ("alerts", "alongside", "app", "bar", "brain", "calls", "commands", "eyes", "files", "flight", "flow", "glass", "history", "intent", "kit", "mastermind", "media", "mem", "memory", "monitors", "motion", "papers", "pc", "pictures", "reflex", "safe", "settings_window", "sharing", "shield", "skills", "store", "switches", "tone", "tools", "ui", "updates", "voice")
+CODE = ("alerts", "alongside", "app", "bar", "brain", "calls", "commands", "eyes", "files", "flight", "flow", "glass", "history", "intent", "kit", "mastermind", "media", "mem", "memory", "monitors", "motion", "papers", "pc", "pictures", "reflex", "routines", "safe", "settings_window", "sharing", "shield", "skills", "store", "switches", "tone", "tools", "ui", "updates", "voice")
 UNUSED = ("tkinter", "matplotlib", "pytest", "PIL.ImageQt", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtNetwork")
 STANDARD = (
     "base64", "calendar", "collections", "concurrent", "csv", "dataclasses", "datetime", "decimal", "difflib", "email", "enum", "fractions", "functools", "getpass", "glob", "gzip", "hashlib", "heapq", "html", "http",

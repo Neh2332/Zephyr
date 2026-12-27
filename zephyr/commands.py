@@ -55,6 +55,7 @@ WHAT_NOW = re.compile(r"what did you (?:just )?(?:do|change)(?: just now| there)
 LEAD = re.compile(r"^(?:(?:no|nope|nah|wait|actually|sorry|oh|hang on|hold on|hey|zephyr|whoops|oops|um|uh|well|okay|ok|scratch that|correction|my bad)\b[\s,.!;:-]*)+", re.I)
 FIRM_LEAD = re.compile(r"\b(?:no|nope|nah|actually|scratch that|correction)\b", re.I)
 AMENDS = re.compile(r"\b(?:i meant|i didn't mean|not that(?: one)?\b(?! (?:good|bad|great|big|hard|long|much|many|i\b))|not this one|not there|wrong (?:one|window|tab|app|file|person|button|page|monitor|screen|field|box|place|link|email|chat|thread|color|colour)|the other (?:one|window|tab|app|file|monitor|screen|button|page|field|box|link|email|chat|thread)|that's (?:not (?:it|right|the one|what i (?:meant|said|wanted|asked))|wrong)|(?:do|use|open|try|make|put|pick|click|choose|send|write|type|call|play|go) .+ instead|instead of|change (?:it|that) to|make (?:it|that) .+)\b", re.I)
+RESUMES = re.compile(r"(?:(?:please|okay|ok|zephyr|now|and) )*(?:(?:carry on|continue|keep going|pick up)(?: from)? (?:where|with what) (?:you|we) (?:left off|stopped|were)(?: doing)?|(?:finish|continue|resume)(?: with)? (?:the|that|your|my) (?:last |previous |unfinished )?(?:task|job)|finish what you (?:were doing|started))(?: please)?")
 LATER = re.compile(r"^(?:(?:and|also|then|plus|okay|ok) )*(?:also|then|after that|afterwards|next|when (?:you're|you are|that's|it's) (?:done|finished)|once (?:you're|that's|it's) (?:done|finished))\b", re.I)
 FINE = re.compile(r"(?:(?:no|nah|nope|oh|yeah|okay|ok|wait|well|actually|sorry) )*(?:problem|problems|worries|thanks|thank you|way|idea|doubt|kidding|biggie|rush|need|seriously|really|(?:that's|it's|this is|that is|it is) (?:fine|okay|ok|good|great|perfect|right|cool|nice|amazing|awesome|all right|alright|it)|i'm (?:good|fine|okay|sorry)|i (?:don't|do not) (?:think so|know|care|mind)|(?:you're|you are) (?:right|good|fine)|my god|my gosh|man|dude|wow|never)(?: .{0,24})?", re.I)
 VERBS = "open|close|launch|start|begin|go|click|press|type|write|draft|send|search|google|find|show|play|pause|resume|stop|turn|switch|move|drag|put|make|create|draw|delete|remove|clear|scroll|copy|paste|cut|save|read|reply|respond|answer|tell|ask|remind|set|add|check|look up|look at|look for|pull|bring|do|finish|solve|fill|download|install|book|order|buy|call|email|message|text|mute|unmute|undo|redo|zoom|minimize|maximize|summarize|summarise|translate|explain|take|use|select|pick|choose|change|fix|run|give|help|get|try|keep|continue|rename|sort|count|watch|log|sign|refresh|reload|skip|snooze|cancel|navigate|visit|enter|submit|post|upload|share|describe|calculate|convert|compare|list|focus|snap|resize|remember|forget|let me know|lower|raise"
@@ -186,7 +187,7 @@ def meant(text):
         return "request"
     if musing(text):
         return "talk"
-    if ORDER.match(bare) or QUESTION.match(bare) and not SELF.search(bare):
+    if ORDER.match(bare) or QUESTION.match(bare) and not SELF.search(bare) or resuming(text) or kit.spoken(text):
         return "request"
     return "maybe"
 
@@ -200,6 +201,10 @@ def correcting(text):
     if AMENDS.search(rest):
         return bool(lead) or len(rest.split()) < 14 and not re.match(r"(?:i|he|she|they|we)\b(?! mean)", rest, re.I)
     return bool(lead) and bool(FIRM_LEAD.search(lead[0]) or ORDER.match(plain(rest))) and len(rest.split()) < 30 and (len(rest.split()) < 5 and not SELF.search(plain(rest)) or bool(ORDER.match(FILLER.sub("", plain(rest)))) or bool(re.match(r"(?:the|not|in|on|to|with|for|from|my|i want|i wanted|i need|i said) ", rest, re.I)))
+
+
+def resuming(text):
+    return bool(RESUMES.fullmatch(plain(text)))
 
 
 def undoing(text):
@@ -409,6 +414,8 @@ def match(text, apps):
     rule = FROM_NOW.fullmatch(FILLER.sub("", said))
     if rule and re.match(rf"(?:please )?(?:always|never|don't|do not|when i|if i|{VERBS})\b", rule["what"]) and len(said.split()) < 25:
         return "rule", text, "Got it. I'll do that from now on"
+    if said.endswith("routine") and (step := kit.spoken(text)):
+        return "steps", [step], "Done"
     fact = memory.spoken(text)
     if fact:
         return fact[0], fact[1], ""

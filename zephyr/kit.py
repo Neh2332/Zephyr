@@ -18,7 +18,7 @@ KINDS = "|".join(files.CALLED.values())
 A_FILE = rf"(?:[^|]*?\b(?:{KINDS}|files?|documents?|docs?|folder|contract|lease|invoices?|resume|report|essay|statement)\b[^|]*?|[^|]*?\.[a-z0-9]{{3,4}})"
 MANY = re.compile(rf"\b(?:all|every|each|these|those)\b|\b(?:{'|'.join(part for part in KINDS.split('|'))}|files|documents)\s+(?:in|on|from)\b", re.I)
 LEAD = re.compile(r"^(?:(?:hey|ok|okay|zephyr|please|can you|could you|would you|just|now|so|and|then|i want you to|i need you to|go ahead and|um|uh)\b[\s,]*)+", re.I)
-TAIL = re.compile(r"[\s,]*(?:please|for me|thanks|thank you|now)?[\s.!?]*$", re.I)
+TAIL = re.compile(r"(?:[\s,]+(?:please|for me|thanks|thank you|now))?[\s.!?,]*$", re.I)
 POINTS = re.compile(r"\b(?:selected|latest|newest|last|recent|this|these|those|it|them|all|every)\b", re.I)
 
 
@@ -81,7 +81,7 @@ def hint(request):
 class Kit:
     def __init__(self, pc):
         self.pc, self.offered, self.made_at, self.made = pc, set(), 0.0, []
-        self.hear, self.careful, self.picture, self.why, self.read = None, False, None, "", False
+        self.hear, self.careful, self.picture, self.why, self.read, self.teacher = None, False, None, "", False, None
 
     def ended(self, steps):
         return all(step.startswith("tool ") for step in steps)

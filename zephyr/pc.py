@@ -38,6 +38,7 @@ import kit
 import monitors
 import pictures
 import reflex
+import routines
 import shield
 import store
 import safe

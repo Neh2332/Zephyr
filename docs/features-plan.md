@@ -10,7 +10,7 @@ Zephyr can only click and type what a window shows. The work kit adds tools that
 4. **Nothing leaves by itself.** Every tool works on this PC. Claude gets the short result, never the file, unless the request needs its text. Text from a file is watched by the guard like text from a page.
 5. **Same or fewer tokens.** The fixed instructions don't grow. A tool is described to Claude only when the request matches it, in one line. Requests with one clear meaning never reach Claude.
 6. **Checked results.** A tool opens what it made and checks it before saying it is done.
-7. **Off until you turn it on.** Phone approvals and careful mode are settings.
+7. **Off until you turn it on.** Careful mode is a setting.
 
 ## Tools
 
@@ -20,7 +20,6 @@ Zephyr can only click and type what a window shows. The work kit adds tools that
 | `files.py` | Find, search inside, rename, sort, convert, zip, duplicates | pillow |
 | `papers.py` | PDF, Word, Excel, PowerPoint, scans, tables, totals, comparing | pypdf, pypdfium2, openpyxl, python-docx, python-pptx |
 | `media.py` | Cutting, captions, vertical clips, clean sound, stills, pictures in bulk | imageio-ffmpeg |
-| `routines.py` | Teach by showing, blanks, one run per row, long-task checklist | |
+| `routines.py` | Teach by showing, blanks, one run per row, carrying on after a stop | |
 | `desk.py` | Email drafts, calendar files, to-dos from calls, your writing style, research notes, forms, printing, scanning, barcodes, commands | zxing-cpp |
 | `skills.py` | One line about the app in front, once per conversation | |
-| `phone.py` | Yes or no from a phone on the same Wi-Fi | |

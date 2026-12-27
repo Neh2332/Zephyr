@@ -29,7 +29,7 @@ from pc import Stopped, useful_words
 anyio.open_process = partial(anyio.open_process, creationflags=subprocess.CREATE_NO_WINDOW)
 ACCOUNT = Path.home() / ".claude"
 ONLY = {"model": "claude-haiku-5-5", "effort": "low", "fallback_model": None}
-CONTEXT_LIMIT, REMEMBERED, LEARNED, SOON = 6000, 3, 300, 90
+CONTEXT_LIMIT, REMEMBERED, LEARNED, SOON, PLACES = 6000, 3, 300, 90, 40
 KEPT = {"5m": 280, "1h": 3400}
 PASSING = re.compile(r"\b(this|that|these|those|it|here|there|today|tonight|tomorrow|yesterday|latest|current|time|date|again|same|next|last|previous|another|one|first|second)\b")
 REPEATABLE = {"open", "type", "key", "wait", "play", "pause"}
@@ -86,6 +86,7 @@ NOT_YET = "\n\nBefore this ends, check it against the whole request: {}\nIf any 
 COURSE = "You were working on this request: {}\nWhile you did, the user said: {}\nYour steps so far: {}\nIf that changes or corrects the request, change course now: keep what is still right, undo only what it makes wrong, then finish the request the way they now want it. If it wasn't meant for you, carry on with the request as it was. Never answer ignore here."
 WAITED = " You were waiting for their yes or no to: {}. That step has not been done. If they asked about it, only answer. They can still say send."
 UNDO = "The user wants this undone: {}\nThese are the steps you took for it that are still in place, in order: {}\nReverse only those, newest first, with the app's own undo, ctrl+z, going back, closing what you opened, or setting things back. Change nothing else and don't send or delete anything that was there before. If something can't be reversed, leave it and say so in `say`."
+RESUME = "The user wants this finished now: {}\nIt was stopped partway. Your steps so far: {}\nLook at what is already there, skip what is done, and do only the rest."
 FINISHED = "Finished. The user has seen your reply."
 NEXT = "the earlier request is finished. Carry out the newest thing the user said, in full"
 DO = {
@@ -184,7 +185,7 @@ class Brain:
         self.learned, self.calls, self.last_said, self.kept = store.read_json(store.LEARNED), [], ("", 0.0), "5m"
         self.hands = ThreadPoolExecutor(1, initializer=comtypes.CoInitialize)
         self.on_call, self.hinted = lambda: "", set()
-        self.ahead, self.already = [], ""
+        self.ahead, self.already, self.unfinished = [], "", []
         self.history = past or history.History(saved=False)
         self.folder = Path(folder or tempfile.gettempdir()) / "zephyr"
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -213,6 +214,8 @@ class Brain:
         self.calls.append(steps)
         try:
             content, worked = await self.on_pc(self.act, steps, say)
+            if len(self.calls) > 1:
+                self.keep_place_now()
         except Stopped as error:
             return {"content": [{"type": "text", "text": str(error)}], "is_error": True}
         except Exception as error:
@@ -230,6 +233,11 @@ class Brain:
             self.finished, self.pc.known = say, known
             return {"content": [{"type": "text", "text": FINISHED}]}
         return {"content": content}
+
+    def keep_place_now(self):
+        held = self.unfinished
+        self.keep_place(self.request, "working")
+        self.unfinished = held
 
     def act(self, steps, say):
         content, worked = self.pc.run(steps)
@@ -586,6 +594,11 @@ class Brain:
         if flow:
             self.pc.journal[:0] = flow.notes
         self.pc.shield.begin(" ".join([*(earlier.story if earlier else []), request, other]), flow and flow.place or self.pc.place(self.pc.hwnd))
+        if not earlier and commands.resuming(request):
+            if not (left := store.read_json(store.TASK)):
+                return "There's nothing left unfinished"
+            self.pc.shield.heard(left["request"])
+            request, self.unfinished = left["request"], left["steps"]
         chosen = self.history.find(getattr(job, "undo", "")) or self.to_undo(request)
         if chosen:
             return await self.undo(chosen)
@@ -598,12 +611,20 @@ class Brain:
                 entry = self.history.record(request, self.pc.journal, result, state, earlier.entry if earlier else "")
                 if job:
                     job.entry = entry
+                self.keep_place(request, state)
                 if self.pc.mem and self.pc.mem.on and state == "done":
                     try:
                         self.note_down(request, [note.what for note in self.pc.journal], earlier)
                     except Exception:
                         logging.exception("Zephyr-Mem couldn't take a note")
         return result
+
+    def keep_place(self, request, state):
+        steps, self.unfinished = [*self.unfinished, *(note.what for note in self.pc.journal)], []
+        if state != "done" and steps and not history.SECRET.search(request):
+            store.write_json(store.TASK, {"request": request[:1000], "steps": [step for step in steps if not history.SECRET.search(step)][-PLACES:]})
+        elif state == "done" and store.read_json(store.TASK).get("request") == request[:1000]:
+            store.TASK.unlink(missing_ok=True)
 
     def to_undo(self, request):
         wanted = commands.undoing(request)
@@ -646,6 +667,8 @@ class Brain:
             whole = " ".join(earlier.story)
             steps = "; ".join(note.what for note in earlier.notes[-12:]) or "none"
             return await self.think(f"{whole} {request}", telling=COURSE.format(whole, request, steps) + (WAITED.format(earlier.pending[:300]) if earlier.pending else ""))
+        if self.unfinished and not commands.match(request, self.pc.apps):
+            return await self.think(request, telling=RESUME.format(request, "; ".join(self.unfinished)))
         quick = await self.instant(request) or (await self.instant(other) if other and self.plainly(other) else "")
         return quick or await self.think(request, other)
 

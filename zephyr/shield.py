@@ -3,6 +3,7 @@ import re
 import time
 import unicodedata
 from collections import deque, namedtuple
+from contextlib import contextmanager
 from functools import lru_cache
 from urllib.parse import parse_qsl, unquote_plus, urlsplit
 
@@ -170,6 +171,14 @@ class Shield:
     def heard(self, text):
         self.asked = f"{self.asked} {clean(text)}"
         self.said.append((time.monotonic(), clean(text)))
+
+    @contextmanager
+    def vouched(self):
+        said, asked = self.said.copy(), self.asked
+        try:
+            yield
+        finally:
+            self.said, self.asked = said, asked
 
     def saw(self, place, text):
         text = clean(text)[:200000]
