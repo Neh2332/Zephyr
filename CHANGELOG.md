@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Zephyr stops if any model other than Claude Haiku 5.5 answers
+- Words and shapes in games, canvases and other bare windows are read on your PC, so Claude can click them by number
+- Pictures show only the part that matters, and a picture that has not changed is not sent again
 
 ## 1.0.0
 

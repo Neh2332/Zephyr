@@ -247,7 +247,10 @@ class Fake(pc.PC):
             self.mem.notes, self.mem.apps = json.loads(json.dumps(KNOWN)), {"Vivaldi": {"days": {datetime.now().date().isoformat(): 600}, "screens": {"left": 600}}}
 
     def begin(self, again=False, gently=False):
-        self.journal = []
+        self.journal, self.pictured = [], None
+
+    def corner(self):
+        return 0, 0
 
     def here(self):
         self.hwnd = self.front()
@@ -273,8 +276,11 @@ class Fake(pc.PC):
         found = {(self.hwnd, w[0], w[1] if w[0] != "text" else (w[1], w[4]), w[4][:2]): pc.Element(*w, None) for w in self.world.widgets()}
         return pc.without_echoes(found)
 
-    def screenshot(self, whole=False):
-        return self.pack(self.world.picture(), (0, 0, 1920, 1080))
+    def capture(self, whole=""):
+        return self.world.picture(), (0, 0, 1920, 1080)
+
+    def portrait(self, hwnd):
+        return self.world.picture()
 
     def glimpse(self):
         return self.world.picture().resize((256, 144), Image.BOX)

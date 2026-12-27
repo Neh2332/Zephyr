@@ -29,6 +29,7 @@ from PIL import Image, ImageChops, ImageDraw
 import alerts
 import alongside
 import commands
+import eyes
 import history
 import monitors
 import pictures
@@ -58,7 +59,8 @@ RISKY_KEYS = {"delete", "shift+delete", "ctrl+d", "ctrl+enter", "alt+f4", "win+r
 KINDS = {50000: "button", 50002: "checkbox", 50003: "combobox", 50004: "edit", 50005: "link", 50006: "image", 50007: "item", 50011: "menuitem", 50013: "radio", 50015: "slider", 50016: "spinner", 50019: "tab", 50020: "text", 50024: "treeitem", 50029: "row", 50030: "document", 50031: "button"}
 KEYS = {"enter": 13, "tab": 9, "esc": 27, "escape": 27, "space": 32, "backspace": 8, "delete": 46, "insert": 45, "home": 36, "end": 35, "pageup": 33, "pagedown": 34, "left": 37, "up": 38, "right": 39, "down": 40, "ctrl": 17, "control": 17, "shift": 16, "alt": 18, "win": 91, "printscreen": 44, "plus": 187, "minus": 189, "comma": 188, "period": 190, "slash": 191, "volumemute": 173, "volumedown": 174, "volumeup": 175, "nexttrack": 176, "prevtrack": 177, "playpause": 179, **{f"f{i}": 111 + i for i in range(1, 13)}}
 EXTENDED = {33, 34, 35, 36, 37, 38, 39, 40, 45, 46, 91, 173, 174, 175, 176, 177, 179}
-LISTED, CHANGES, FOUND = 90, 50, 30
+LISTED, CHANGES, FOUND, SPARSE = 90, 50, 30, 6
+CAPTIONS = {"Minimize", "Maximize", "Restore", "Close", "System"}
 FLAT = {"text", "image"}
 WATCHED = [code for code in range(1, 0xFF) if code not in (3, 7, 10, 11, 0x87, 0xA3, 0xFF)]
 AHEAD = {"typealong", "open", "focus", "move", "click", "fill", "type", "key", "scroll", "drag", "picture", "chase", "echo"}
@@ -369,6 +371,7 @@ class PC:
 
     def forget(self):
         self.numbers, self.known = {}, ({}, 0, None)
+        self.seen, self.extra, self.listed, self.pictured = {}, {}, 0, None
 
     def refuse(self, why):
         if not why or self.sure:
@@ -533,7 +536,7 @@ class PC:
 
     def begin(self, again=False, gently=False):
         self.began_at = self.step_at = time.monotonic()
-        self.held, self.agreed, self.journal = False, set(), []
+        self.held, self.agreed, self.journal, self.pictured = False, set(), [], None
         if again and self.alive(self.hwnd):
             return
         self.typed = {}
@@ -750,6 +753,7 @@ class PC:
                     break
             reading = any(a["do"] == "read" for a in actions)
             shot = next((a["text"].lower() if re.fullmatch(rf"screen|all|{monitors.NAMED}", a["text"], re.I) else "window" for a in actions if a["do"] == "shot"), "")
+            shot = next((f"near {a['text']}" for a in actions if a["do"] == "shot" and re.fullmatch(r"\[?\d+\]?|\(?\d+\s*,\s*\d+\)?", a["text"])), shot)
             find = " ".join(a["text"] for a in actions if a["do"] == "find")
             actions = [a for a in actions if a["do"] not in ("shot", "find", "read")]
             self.check()
@@ -1065,7 +1069,7 @@ class PC:
         if self.covered(spot) or page_of(self.hwnd):
             around = [e for e in self.scan().values() if e.kind not in FLAT and inside((*spot, *spot), e.rect)]
             best = min(around, key=lambda e: (e.rect[2] - e.rect[0]) * (e.rect[3] - e.rect[1]), default=None)
-            return (spot, best.item, best.kind, best.name) if best else (spot, None, "", "")
+            return (spot, best.item, best.kind, best.name) if best else self.read_spot(spot)
         api = auto.uiautomation._AutomationClient.instance().IUIAutomation
         try:
             item = api.ElementFromPoint(wintypes.POINT(*spot))
@@ -1076,7 +1080,11 @@ class PC:
                 item = api.ControlViewWalker.GetParentElement(item)
         except Exception:
             pass
-        return spot, None, "", ""
+        return self.read_spot(spot)
+
+    def read_spot(self, spot):
+        near = [e for e in [*self.seen.values(), *self.extra.values()] if e.kind == "word" and e.rect[0] - 12 <= spot[0] <= e.rect[2] + 12 and e.rect[1] - 12 <= spot[1] <= e.rect[3] + 12]
+        return (spot, None, near[0].kind, near[0].name) if near else (spot, None, "", "")
 
     def do_draw(self, action):
         if action.get("id") is not None:
@@ -1629,9 +1637,9 @@ class PC:
         lines += self.read_elements(find)
         content = []
         if shot:
-            data = self.screenshot("" if shot == "window" else shot)
-            content.append({"type": "image", "data": data, "mimeType": "image/jpeg"})
-            lines.append(f"Shot is {self.shot[0]}x{self.shot[1]}, {'the active window' if shot == 'window' else 'the whole ' + shot}.")
+            told, data = self.picture(shot)
+            lines += told
+            content += [{"type": "image", "data": data, "mimeType": "image/jpeg"}] if data else []
         return [{"type": "text", "text": "\n".join(lines)}] + content
 
     def glance(self):
@@ -1719,6 +1727,8 @@ class PC:
             self.forget()
             return lines + ["This is a password manager, so its contents are hidden."]
         found = self.scan()
+        self.listed, self.seen = len(found), self.unlabelled(found)
+        found = {**found, **self.seen}
         self.saw(found.values())
         before, same = self.told, self.told_window == self.hwnd and bool(self.told)
         pairs, fresh = [], []
@@ -1731,6 +1741,8 @@ class PC:
                 fresh.append((number, element))
         gone = [self.numbers[key] for key in before if key not in found] if same else []
         self.moved = not same or bool(fresh or gone)
+        self.extra = self.extra if same and not self.moved else {}
+        self.elements.update({self.number(key): element for key, element in self.extra.items()})
         self.told, self.told_window = {key: element[:4] for key, element in found.items()}, self.hwnd
         if others != self.told_others:
             lines.append("Other windows: " + ("; ".join(others) or "none"))
@@ -1740,6 +1752,11 @@ class PC:
             words = useful_words(find) or {find.lower().strip()}
             scores = [len(words & useful_words(f"{e.name} {e.value}")) or any(w in f"{e.name} {e.value}".lower() for w in words) * 0.5 for _, e in pairs]
             best = max(scores, default=0)
+            if not best and not self.seen and (seen := self.eye(self.portrait(self.hwnd), found, eyes.BROAD)):
+                self.saw(seen)
+                pairs = [(number, e) for number, e in self.keep_seen(seen).items() if e.kind == "word"]
+                scores = [len(words & useful_words(e.name)) or any(w in e.name.lower() for w in words) * 0.5 for _, e in pairs]
+                best = max(scores, default=0)
             hits = beside(pairs, [i for i, score in enumerate(scores) if score and score >= best][:FOUND])
             lines += ["Found:", *listing(hits, 300)] if hits else [f"Nothing matches {find}."]
         return lines
@@ -1770,7 +1787,7 @@ class PC:
         def worth(pair):
             element = pair[1]
             hits = len(self.wanted & useful_words(element.name))
-            return hits * 4 + {"edit": 5, "text": 0, "image": 0}.get(element.kind, 2)
+            return hits * 4 + {"edit": 5, "text": 0, "image": 0, "word": 1, "shape": 1}.get(element.kind, 2)
 
         scores = [worth(pair) for pair in pairs]
         named = [i for i, pair in enumerate(pairs) if self.wanted & useful_words(pair[1].name)]
@@ -1792,12 +1809,95 @@ class PC:
         box = max(left, min(b[0] for b in boxes)), max(top, min(b[1] for b in boxes)), min(right, max(b[2] for b in boxes)), min(bottom, max(b[3] for b in boxes))
         return box if box[2] - box[0] > 40 and box[3] - box[1] > 40 else (left, top, right, bottom)
 
-    def screenshot(self, whole=""):
+    def unlabelled(self, found):
+        real = [e for e in found.values() if e.kind != "document" and e.name not in CAPTIONS]
+        page = next((e.rect for e in found.values() if e.kind == "document" and "://" in e.value[:12]), None)
+        if exe_of(self.hwnd) in TERMINALS or any(len(e.value) > 200 and "://" not in e.value[:12] for e in found.values()):
+            return {}
+        if len(real) >= SPARSE and not (page and sum(inside(e.rect, page) for e in real) < SPARSE - 2):
+            return {}
+        picture = self.portrait(self.hwnd)
+        return {self.seen_key(e): e for e in self.eye(picture, found)} if picture else {}
+
+    def eye(self, image, found, most=0, view=None):
+        if not image or self.locked():
+            return []
+        left, top = view or self.corner()
+        size, room = image.width * image.height, most or eyes.usual(*image.size) * 0.4
+        solid = [e.rect for e in found.values() if e.kind != "document" and (e.rect[2] - e.rect[0]) * (e.rect[3] - e.rect[1]) < size / 4]
+        local = [(x1 - left, y1 - top, x2 - left, y2 - top) for x1, y1, x2, y2 in solid if x2 > left and y2 > top and x1 < left + image.width and y1 < top + image.height]
+        seen = []
+        for kind, name, rect in eyes.look(image, local):
+            element = Element(kind, shield.clean(name)[:200], "", "", (rect[0] + left, rect[1] + top, rect[2] + left, rect[3] + top), None)
+            room -= eyes.tokens(element.name) + 3
+            if room < 0:
+                break
+            seen.append(element)
+        return seen
+
+    def corner(self):
+        return win32gui.GetWindowRect(self.hwnd)[:2]
+
+    def seen_key(self, element):
+        x, y = element.rect[0] + element.rect[2], element.rect[1] + element.rect[3]
+        for key, old in [*self.seen.items(), *self.extra.items()]:
+            if old[:2] == element[:2] and abs(old.rect[0] + old.rect[2] - x) < 24 and abs(old.rect[1] + old.rect[3] - y) < 24:
+                return key
+        return "seen", self.hwnd, element.kind, element.name, element.rect
+
+    def keep_seen(self, found):
+        self.extra = {self.seen_key(element): element for element in found}
+        numbered = {self.number(key): element for key, element in self.extra.items()}
+        self.elements.update(numbered)
+        return numbered
+
+    def close_to(self, kind):
+        if not kind.startswith("near "):
+            return None
+        action = parse_spot(re.sub(r"\s", "", kind[5:]))
+        if "id" not in action:
+            return self.point(action)
+        left, top, right, bottom = self.element(action).rect
+        return (left + right) // 2, (top + bottom) // 2
+
+    def picture(self, kind, about=""):
+        close = self.close_to(kind)
+        whole = "" if close or kind == "window" else kind
+        image, view = self.capture(whole)
+        edge = view[0], view[1], view[0] + image.width, view[1] + image.height
+        usual, part, what = eyes.usual(*image.size), edge, f"the whole {whole}" if whole else "the active window"
+        named, piece = eyes.place_named(about) if whole and whole != "all" else ("", None)
+        if close:
+            part, what = eyes.around(close, edge), f"a close-up around {kind[5:]}"
+        elif piece:
+            part, what = eyes.cut(edge, piece), f"the {named} of the {whole}"
+        local = part[0] - view[0], part[1] - view[1], part[2] - view[0], part[3] - view[1]
+        image, lines, spent = image.crop(local), [], sum(eyes.tokens(e.name) + 3 for e in self.seen.values())
+        last, self.pictured = self.pictured, (what, part, image)
+        if last and last[:2] == (what, part):
+            changed = eyes.changed_part(last[2], image)
+            if not changed:
+                return ["The picture is the same as the last shot."], ""
+            if changed != (0, 0, *image.size):
+                part, what = (part[0] + changed[0], part[1] + changed[1], part[0] + changed[2], part[1] + changed[3]), f"only the part of {what} that changed"
+                image = image.crop(changed)
+        if not whole and not self.seen:
+            known, real = set(self.elements), {number: e for number, e in self.elements.items() if e.kind not in ("word", "shape")}
+            seen = self.keep_seen(self.eye(image, real, eyes.usual(*image.size) * 0.3, part[:2]))
+            if fresh := [pair for pair in seen.items() if pair[0] not in known]:
+                spent = sum(eyes.tokens(e.name) + 3 for _, e in fresh)
+                self.saw([e for _, e in fresh])
+                lines += ["Also in the picture:", *listing(fresh)]
+        room = max(min(usual, eyes.CLEAR), usual - spent)
+        data = self.pack(image, (part[0], part[1], image.width, image.height), room)
+        return [*lines, f"Shot is {self.shot[0]}x{self.shot[1]}, {what}."], data
+
+    def capture(self, whole=""):
         self.shield.pictures = True
         self.whole = whole
         picture = None if whole or self.front() == self.hwnd else self.portrait(self.hwnd)
         if picture:
-            return self.pack(picture, (*win32gui.GetWindowRect(self.hwnd)[:2], *picture.size))
+            return picture, (*win32gui.GetWindowRect(self.hwnd)[:2], *picture.size)
         left, top, right, bottom = self.area(whole)
         hidden = threading.Event()
         self.show("hide", hidden)
@@ -1815,11 +1915,10 @@ class PC:
             if exe_of(hwnd) in VAULTS and not win32gui.IsIconic(hwnd):
                 x1, y1, x2, y2 = win32gui.GetWindowRect(hwnd)
                 brush.rectangle((x1 - left, y1 - top, x2 - left, y2 - top), fill="black")
-        return self.pack(image, (left, top, right - left, bottom - top))
+        return image, (left, top, right - left, bottom - top)
 
-    def pack(self, image, view):
-        scale = min(1, SHOT[0] / image.width, SHOT[1] / image.height)
-        self.view, self.shot = view, (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+    def pack(self, image, view, room=0):
+        self.view, self.shot = view, eyes.fit(*image.size, room) if room else eyes.within(*image.size)
         out = io.BytesIO()
-        (image if scale == 1 else image.resize(self.shot, Image.LANCZOS)).save(out, "JPEG", quality=75)
+        (image if self.shot == image.size else image.resize(self.shot, Image.LANCZOS)).save(out, "JPEG", quality=75)
         return base64.b64encode(out.getvalue()).decode()

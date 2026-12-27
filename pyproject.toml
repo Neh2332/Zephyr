@@ -12,6 +12,10 @@ dependencies = [
     "sounddevice>=0.5.6",
     "transcribe-cpp>=0.6.0",
     "uiautomation>=2.0.29",
+    "winrt-windows-globalization>=4!10.0.28000.3231",
+    "winrt-windows-graphics-imaging>=4!10.0.28000.3231",
+    "winrt-windows-media-ocr>=4!10.0.28000.3231",
+    "winrt-windows-storage-streams>=4!10.0.28000.3231",
 ]
 
 [dependency-groups]

@@ -53,8 +53,8 @@ at WHEN tell TEXT | at WHEN do REQUEST (a reminder, or a request to carry out th
 when N gone tell TEXT | when WORDS shows tell TEXT | when still tell TEXT (watches the window without you and then tells the user, or use do instead of tell. For something that is busy, wait for its Stop button or Working label to be gone)
 remember TEXT | forget WORDS (facts to keep about the user, never secrets)
 circle N LABEL | box N LABEL | arrow N LABEL | note N LABEL (points at things on the screen)
-shot (picture of the window) or shot screen (whole monitor, or shot left, right, main, other, all), only when the list can't tell you what you need | find WORDS (search everything in the window, for something missing from a list that was cut short)
-N is an element number from the screen list. Use X,Y from the latest shot only when no element fits.
+shot (picture of the window), shot N or X,Y (close-up, cheapest) or shot screen (whole monitor, or left, right, main, other, all), only when the list isn't enough | find WORDS (search the whole window if the list was cut)
+N is an element number from the list (word and shape are read off the picture). X,Y from the latest shot only when none fits.
 Set `say` to a short plain reply when these steps finish the whole request. Keep it under 10 words. It is shown and the task ends if every step works, which saves a trip. Leave `say` out if anything is left to do, such as using an app you are only now opening. If they mention something inside it, such as a circle on its canvas, open it, look, and then act on what is there.
 A request is only finished when all of it is. For a test, quiz, game, form or list, do every part and keep going from what the screen shows next, until the end or the result is on the screen.
 `do` returns what changed on the screen.
@@ -228,15 +228,22 @@ class Brain:
         if worked and (looking or self.only_opened(steps)):
             worked = False
         if self.later and len(content) == 1 and not (say and worked) and self.pc.hwnd != self.began_in and content[0]["text"] != "Done.":
-            content = self.add_shot(content, self.later)
+            content = self.add_shot(content, self.later, self.request)
         if len(content) > 1:
             self.later = ""
         return content, worked
 
-    def add_shot(self, content, kind):
-        data = self.pc.screenshot("" if kind == "window" else kind)
-        text = f"{content[0]['text']}\nShot is {'x'.join(map(str, self.pc.shot))}, {'the active window' if kind == 'window' else 'the whole ' + kind}."
-        return [{"type": "text", "text": text}, {"type": "image", "data": data, "mimeType": "image/jpeg"}]
+    def add_shot(self, content, kind, request=""):
+        lines, data = self.pc.picture(kind, request)
+        text = {"type": "text", "text": "\n".join([content[0]["text"], *lines])}
+        return [text, {"type": "image", "data": data, "mimeType": "image/jpeg"}] if data else [text]
+
+    def read_enough(self, request):
+        words, shapes = useful_words(request), [e.name for e in self.pc.seen.values() if e.kind == "shape"]
+        named = [name for name in shapes if name.endswith(("circle", "square")) and set(name.split()) <= words]
+        if len(named) == 1 and re.match(r"(?:please )?(?:click|press|tap|hit|select|pick)\b", request, re.I):
+            return True
+        return not VISUAL.search(request) and any(words & useful_words(e.name) for e in self.pc.seen.values() if e.kind == "word")
 
     def only_opened(self, steps):
         real = [s.split()[0].lower() for s in steps if s.split() and s.split()[0].lower() != "wait"]
@@ -330,10 +337,12 @@ class Brain:
                 self.later, self.began_in = "window" if VISUAL.search(request) and not online else "", self.pc.hwnd
                 return self.pc.glance()
         content = self.pc.look()
-        shot, self.later, self.began_in = which_shot(request, len(self.pc.elements), self.always_shot), "", self.pc.hwnd
+        shot, self.later, self.began_in = which_shot(request, self.pc.listed, self.always_shot), "", self.pc.hwnd
         if shot and not self.always_shot and self.pc.names_other_app(request):
             self.later, shot = "window" if VISUAL.search(request) else "", ""
-        return self.add_shot(content, shot) if shot else content
+        if shot == "window" and not self.always_shot and self.read_enough(request):
+            shot = ""
+        return self.add_shot(content, shot, request) if shot else content
 
     def plainly(self, other):
         found = commands.match(other, self.pc.apps) if self.use_instant else None
