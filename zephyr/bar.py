@@ -136,7 +136,7 @@ class Wave(QWidget):
 
 class Bar(QWidget):
     asked, answered, snoozed, noted, briefed = Signal(str), Signal(str), Signal(str), Signal(str), Signal(str)
-    mic, stop, opened, call, mind = Signal(), Signal(), Signal(), Signal(), Signal()
+    mic, stop, opened, call, mind, put_down = Signal(), Signal(), Signal(), Signal(), Signal(), Signal(bool)
 
     def __init__(self, settings):
         super().__init__(None, FLOATING)
@@ -443,8 +443,13 @@ class Bar(QWidget):
         self.refresh_buttons()
         self.settle()
 
+    def put_away(self, on):
+        if on != self.tucked:
+            self.tucked = on
+            self.put_down.emit(on)
+
     def tuck(self):
-        self.tucked = True
+        self.put_away(True)
         self.give_focus_back()
         self.fly_off()
 
@@ -503,7 +508,7 @@ class Bar(QWidget):
         return picture
 
     def reopen(self):
-        self.tucked = False
+        self.put_away(False)
         self.come_back()
 
     def set_talking(self, on):
@@ -617,7 +622,7 @@ class Bar(QWidget):
             self.give_focus_back()
             self.fold()
             return
-        self.tucked = False
+        self.put_away(False)
         self.come_back(at_once=True)
         self.show()
         self.set_compact(False)

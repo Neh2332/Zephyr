@@ -53,7 +53,7 @@ Anthropic bills your key for what Zephyr uses. Set a spending limit in the Claud
 
 | Control | What it does |
 | --- | --- |
-| **Right Ctrl**, or the mic | Turns listening on or off |
+| **Right Ctrl**, or the mic | Turns listening on or off. Minimizing Zephyr turns it off until you open Zephyr and turn it on again. A call you started keeps being noted |
 | **Ctrl + Shift + Space** | Opens the bar so you can type |
 | **Esc** twice, or say "stop" | Stops the current task |
 | The X on the bar | Sends it down into its icon by the clock. Click the icon to bring it back. It also comes out by itself for answers, questions and reminders |

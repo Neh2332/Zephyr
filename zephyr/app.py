@@ -70,6 +70,7 @@ class Agent:
         self.voice, self.task, self.last_esc, self.about = None, None, 0.0, ""
         self.newer, self.updating = False, threading.Lock()
         self.listening, self.off, self.hearing = threading.Event(), threading.Event(), False
+        self.asleep, self.ear_off = False, threading.Event()
         self.waiting, self.lining_up, self.last_reply = deque(maxlen=5), threading.RLock(), ""
         self.question, self.answered, self.reply, self.deciding = threading.Event(), threading.Event(), "", False
         self.asking, self.testing, self.asked_at = threading.Lock(), False, 0.0
@@ -501,8 +502,19 @@ class Agent:
     def busy(self):
         return self.task is not None and not self.task.done()
 
+    def put_down(self, on):
+        self.asleep = on
+        if not on:
+            return
+        self.ear_off.set()
+        if self.call:
+            self.mic_for_call = True
+        elif not self.testing:
+            self.off.set()
+        self.drop_flow()
+
     def talk(self):
-        if self.testing:
+        if self.testing or self.asleep:
             return
         if self.hearing:
             self.stop_listening()
@@ -526,6 +538,9 @@ class Agent:
             return
         self.listening.set()
         self.off.clear()
+        if self.asleep and not (self.call or self.testing):
+            self.listening.clear()
+            return
         threading.Thread(target=work, daemon=True).start()
 
     def try_mic(self):
@@ -585,6 +600,10 @@ class Agent:
 
     def on_speech(self, text):
         other = self.voice.other if self.voice and not self.call else ""
+        if self.asleep:
+            if self.call and not self.is_echo(text):
+                self.call.add("Me", text)
+            return
         text = self.meant_for_me(text)
         if not text:
             return
@@ -685,7 +704,7 @@ class Agent:
     def hear_answer(self):
         self.show("ear", True)
         try:
-            self.voice.keep_listening(self.answered, self.hear_reply)
+            self.voice.keep_listening(self.ear_off, self.hear_reply)
         except Exception:
             logging.exception("The microphone failed")
             self.show("notice", "Your microphone couldn't be opened, so type or click your answer")
@@ -806,13 +825,15 @@ class Agent:
                 self.wake(self.job)
             self.signals.ask.emit(question, options, detail)
             ear = None
-            if self.deciding and self.voice and not self.listening.is_set():
+            self.ear_off.clear()
+            if self.deciding and self.voice and not self.asleep and not self.listening.is_set():
                 self.listening.set()
                 ear = threading.Thread(target=self.hear_answer, daemon=True)
                 ear.start()
             self.answered.wait(120)
             self.question.clear()
             self.answered.set()
+            self.ear_off.set()
             if ear:
                 ear.join(2)
             self.show("resume", None)
@@ -828,6 +849,7 @@ class Agent:
     def answer(self, text):
         self.reply = text
         self.answered.set()
+        self.ear_off.set()
 
 
 class Interface:
@@ -840,7 +862,8 @@ class Interface:
         self.window = window = SettingsWindow(settings, VERSION, lambda: voice.microphones(refresh=not agent.listening.is_set()), agent)
         bar.asked.connect(agent.submit)
         bar.answered.connect(agent.write_answer)
-        bar.mic.connect(agent.talk)
+        bar.mic.connect(self.listen)
+        bar.put_down.connect(agent.put_down)
         bar.stop.connect(lambda: agent.halt())
         bar.opened.connect(window.open)
         bar.call.connect(agent.toggle_call)
@@ -880,7 +903,7 @@ class Interface:
         self.status = menu.addAction("Starting")
         self.status.setEnabled(False)
         menu.addSeparator()
-        self.talk_action = menu.addAction("Turn listening on", self.agent.talk)
+        self.talk_action = menu.addAction("Turn listening on", self.listen)
         self.call_action = menu.addAction("Start call mode", self.agent.toggle_call)
         self.mind_action = menu.addAction("Start masterminding", self.agent.toggle_mind)
         self.type_action = menu.addAction("Type a task", self.bar.summon)
@@ -898,6 +921,10 @@ class Interface:
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self.on_tray)
         self.bar.perch = self.tray.geometry
+
+    def listen(self):
+        self.bar.reopen()
+        self.agent.talk()
 
     def on_tray(self, reason):
         if reason == QSystemTrayIcon.Trigger:
@@ -1160,7 +1187,7 @@ class Interface:
             self.tray.setToolTip("Zephyr is listening" if on else "Zephyr is not listening")
             if trouble:
                 bar.notice(trouble)
-            if not self.agent.busy():
+            if not self.agent.busy() and not bar.tucked:
                 bar.say(f"Listening. Tap {self.settings['talk_key']} to turn it off" if on else "Not listening", heard="")
         elif kind == "heard":
             bar.say("", heard=data)
