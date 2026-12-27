@@ -153,6 +153,7 @@ Zephyr-Mem learns how you like things done while you use Zephyr. There is nothin
 | | A call's text, once, for the summary, and its recent lines if you ask for something during it |
 
 - Usage statistics and crash reports, which Claude's engine normally sends to outside logging services, are turned off.
+- It only ever uses Claude Haiku 5.5 at low effort, and stops if another model answers.
 - It uses only the API key you paste. The key is kept in Windows Credential Manager and only goes to Anthropic. Keys in your environment are ignored.
 - It won't save passwords, codes or card numbers to memory, and hides requests that mention them in the history.
 - The history keeps the last 30 days, up to 200 tasks. You can clear it at any time.

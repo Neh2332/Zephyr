@@ -49,6 +49,20 @@ def test_only_the_chosen_way_can_pay(monkeypatch):
     assert wrong_payer("plan", "ANTHROPIC_API_KEY") and wrong_payer("key", "none") and wrong_payer("key", None)
 
 
+def test_only_haiku_at_low_effort_ever_answers(monkeypatch, tmp_path):
+    import re
+    from pathlib import Path
+    from brain import Brain, wrong_model
+    monkeypatch.setattr(store, "load_key", lambda: "k")
+    made = Brain(type("Pc", (), {})(), lambda *_: None, None, tmp_path)
+    for options in (made.options(), made.talker("x"), made.talker("x", None)):
+        assert (options.model, options.effort, options.fallback_model) == ("claude-haiku-5-5", "low", None)
+    code = "".join(path.read_text(encoding="utf-8") for path in Path(store.__file__).parent.glob("*.py"))
+    assert re.findall(r"claude-(?:haiku|sonnet|opus|fable)[\w-]*", code) == ["claude-haiku-5-5"] and code.count("ClaudeAgentOptions(") == code.count("**ONLY")
+    assert not wrong_model("claude-haiku-5-5") and not wrong_model("claude-haiku-5-5-20261001") and not wrong_model("<synthetic>")
+    assert wrong_model("claude-opus-5-6") and wrong_model("claude-haiku-4-5") and wrong_model(None)
+
+
 def test_the_key_is_kept_by_windows(monkeypatch):
     monkeypatch.setattr(store, "KEY_NAME", "Zephyr test key")
     store.save_key("sk-ant-test")

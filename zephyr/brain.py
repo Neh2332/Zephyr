@@ -26,6 +26,7 @@ from pc import Stopped, useful_words
 
 anyio.open_process = partial(anyio.open_process, creationflags=subprocess.CREATE_NO_WINDOW)
 ACCOUNT = Path.home() / ".claude"
+ONLY = {"model": "claude-haiku-5-5", "effort": "low", "fallback_model": None}
 CONTEXT_LIMIT, REMEMBERED, LEARNED, SOON = 6000, 3, 300, 90
 KEPT = {"5m": 280, "1h": 3400}
 PASSING = re.compile(r"\b(this|that|these|those|it|here|there|today|tonight|tomorrow|yesterday|latest|current|time|date|again|same|next|last|previous|another|one|first|second)\b")
@@ -114,6 +115,12 @@ def wrong_payer(way, source):
     if (source or "none") == ("none" if way == "plan" else "ANTHROPIC_API_KEY"):
         return ""
     return "Claude tried to use an API key, so I stopped." if way == "plan" else "Claude wasn't using your API key, so I stopped."
+
+
+def wrong_model(name):
+    if name == "<synthetic>" or re.fullmatch(re.escape(ONLY["model"]) + r"(-\d{8})?", name or ""):
+        return ""
+    return f"Claude answered with {name or 'an unknown model'} instead of Haiku 5.5, so I stopped."
 
 
 def plan_used(info):
@@ -250,7 +257,7 @@ class Brain:
         tools = [tool("do", "Run steps on the PC in order, stopping at the first failure.", DO)(self.do), tool("ask", "Ask the user a question.", ASK)(self.ask_user)]
         extra = f"\n\nThe user's standing preferences:\n{self.instructions}" if self.instructions else ""
         return ClaudeAgentOptions(
-            model="claude-haiku-5-5", effort="low", system_prompt=PROMPT + extra, max_turns=80,
+            **ONLY, system_prompt=PROMPT + extra, max_turns=80,
             tools=[], setting_sources=[], strict_mcp_config=True, permission_mode="dontAsk", include_partial_messages=True,
             mcp_servers={"pc": create_sdk_mcp_server("pc", tools=tools)},
             allowed_tools=[f"mcp__pc__{t.name}" for t in tools],
@@ -448,7 +455,7 @@ class Brain:
 
     def talker(self, prompt, turns=1):
         return ClaudeAgentOptions(
-            model="claude-haiku-5-5", effort="low", system_prompt=prompt, max_turns=turns, tools=[], setting_sources=[], strict_mcp_config=True, permission_mode="dontAsk",
+            **ONLY, system_prompt=prompt, max_turns=turns, tools=[], setting_sources=[], strict_mcp_config=True, permission_mode="dontAsk",
             cwd=self.folder, env={**reach_claude(self.way), **LEAN}, extra_args={"no-session-persistence": None},
         )
 
@@ -461,6 +468,8 @@ class Brain:
             if isinstance(message, RateLimitEvent) and billing_problem(message.rate_limit_info.raw):
                 raise RuntimeError(billing_problem(message.rate_limit_info.raw))
             if isinstance(message, AssistantMessage):
+                if why := wrong_model(message.model):
+                    raise RuntimeError(why)
                 words += [block.text for block in message.content if isinstance(block, TextBlock)]
                 usage = count_tokens(message.usage)
                 context = usage["input"] + usage["cached"]
@@ -625,6 +634,7 @@ class Brain:
                 self.show("usage", message.rate_limit_info.raw)
                 self.blocked = billing_problem(message.rate_limit_info.raw)
             elif isinstance(message, AssistantMessage):
+                self.blocked = self.blocked or wrong_model(message.model)
                 if message.message_id not in seen:
                     seen.add(message.message_id)
                     requests += 1

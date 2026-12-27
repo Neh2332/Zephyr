@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Zephyr stops if any model other than Claude Haiku 5.5 answers
+
 ## 1.0.0
 
 The first public version.
