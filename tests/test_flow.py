@@ -70,6 +70,8 @@ def hear(flow, *partials):
     ("Write eggs, milk and bread", ["Write eggs, milk and bread"]),
     ("Open Notepad. Okay, now type hello", ["Open Notepad", "Okay, now type hello"]),
     ("Open Notepad and", ["Open Notepad and"]),
+    ("Open Notepad and then", ["Open Notepad and then"]),
+    ("Open Calculator and then work out 5 times 3", ["Open Calculator", "work out 5 times 3"]),
 ])
 def test_a_request_splits_where_a_new_order_starts(text, parts):
     assert commands.clauses(text) == parts

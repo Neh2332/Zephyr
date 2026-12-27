@@ -298,7 +298,7 @@ def clauses(text):
     for join in JOIN.finditer(text):
         rest = plain(text[join.end():])
         said = plain(text[at:join.start()])
-        if said and said not in NOISE and ORDER.match(FILLER.sub("", rest) or rest):
+        if said and said not in NOISE and rest and (re.search(r"then|after that", join[0], re.I) or ORDER.match(FILLER.sub("", rest) or rest)):
             parts.append(text[at:join.start()].strip())
             at = join.end()
     return [part for part in [*parts, text[at:].strip()] if part]
