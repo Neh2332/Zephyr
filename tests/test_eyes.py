@@ -191,4 +191,4 @@ def test_a_picture_is_skipped_when_the_words_were_read(canvas, monkeypatch, tmp_
 
 
 def test_the_instructions_have_not_grown():
-    assert len(brain.PROMPT) <= 5575
+    assert len(brain.PROMPT) <= 5520

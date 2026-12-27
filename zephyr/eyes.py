@@ -117,7 +117,7 @@ def phrases(line):
             groups[-1] = f"{words} {text}", (min(last[0], box[0]), min(last[1], box[1]), max(last[2], box[2]), max(last[3], box[3]))
         else:
             groups.append((text, box))
-    return [(text, tuple(round(side) for side in box)) for text, box in groups if re.search(r"\w\w|[A-NP-WYZa-np-wyz1-9]", text) or box[3] - box[1] < 24 and re.search(r"\w", text)]
+    return [(text, tuple(round(side) for side in box)) for text, box in groups if re.search(r"\w\w|\d", text)]
 
 
 def read(image):
