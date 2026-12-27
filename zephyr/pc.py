@@ -15,6 +15,7 @@ from ctypes import wintypes
 from pathlib import Path
 from types import SimpleNamespace
 
+import comtypes
 import mss
 import numpy as np
 import uiautomation as auto
@@ -25,12 +26,13 @@ import win32gui
 import win32process
 import win32ui
 from win32com.client import Dispatch
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 import alerts
 import alongside
 import commands
 import eyes
+import files
 import history
 import kit
 import monitors
@@ -82,6 +84,7 @@ GOING = re.compile(r"\b(delete|remove|trash|archive)\b|ctrl\+[wd]\b|alt\+f4", re
 HARMLESS_KEYS = {"esc", "tab", "shift+tab", "home", "end", "pageup", "pagedown", "left", "right", "up", "down", "ctrl+home", "ctrl+end", "ctrl+c", "ctrl+a", "ctrl+f", "ctrl+l", "f5", "ctrl+r", "ctrl+tab", "ctrl+shift+tab", "win", "win+a", "win+shift+s", "ctrl+plus", "ctrl+minus"}
 OPPOSITE = {"volumeup": "volumedown", "volumedown": "volumeup", "volumemute": "volumemute", "playpause": "playpause", "nexttrack": "prevtrack", "prevtrack": "nexttrack", "win+d": "win+d", "f11": "f11", "alt+left": "alt+right", "alt+right": "alt+left", "ctrl+z": "ctrl+y", "ctrl+y": "ctrl+z"}
 OFFICE = {"winword.exe", "excel.exe", "powerpnt.exe", "onenote.exe", "acrobat.exe", "acrord32.exe", "foxitpdfeditor.exe", "soffice.bin", "resolve.exe", "photoshop.exe", "afterfx.exe", "adobe premiere pro.exe", "capcut.exe", "notepad.exe", "notepad++.exe"}
+HOLDS = {"ctrl": (17, 8), "shift": (16, 4), "alt": (18, 0)}
 SNAPS = {"win+up", "win+down", "win+left", "win+right"}
 BROWSERS = {"chrome.exe", "msedge.exe", "firefox.exe", "helium.exe", "brave.exe", "opera.exe", "vivaldi.exe"}
 Element = namedtuple("Element", "kind name value state rect item")
@@ -257,12 +260,20 @@ def parse_step(step):
     if verb == "fill" and words:
         return {"do": "fill", **parse_spot(words[0]), "text": words[1] if len(words) > 1 else ""}
     if verb == "drag" and len(words) >= 2:
-        end = parse_spot(words[-1])
-        return {"do": "drag", **parse_spot(words[0]), **{f"to_{key}": value for key, value in end.items()}}
+        extra = {word.lower() for word in words if word.isalpha()}
+        if odd := extra - {"slow", "right", "to", *HOLDS}:
+            raise ValueError(f"A drag can't be {sorted(odd)[0]}")
+        spots = [parse_spot(word) for word in words if not word.isalpha()]
+        if len(spots) < 2:
+            raise ValueError("A drag needs a start and an end")
+        more = {"path": spots[1:-1], "slow": "slow" in extra, "button": "right" if "right" in extra else "", "hold": [name for name in HOLDS if name in extra]}
+        return {"do": "drag", **spots[0], **{f"to_{key}": value for key, value in spots[-1].items()}, **{key: value for key, value in more.items() if value}}
     if verb == "scroll" and words:
-        amount = {"down": 5, "up": -5}.get(words[0].lower())
+        hold = [name for name in HOLDS if name in [word.lower() for word in words]]
+        words = [word for word in words if word.lower() not in HOLDS]
+        amount = {"down": 5, "up": -5}.get(words[0].lower()) if words else 5
         spot = parse_spot(words[-1]) if len(words) > 1 and re.search(r"\d", words[-1]) else {}
-        return {"do": "scroll", "amount": float(words[0]) if amount is None else amount, **spot}
+        return {"do": "scroll", "amount": float(words[0]) if amount is None else amount, **spot, **({"hold": hold} if hold else {})}
     if verb == "move":
         away = re.fullmatch(r"(?:the |your )?(.+?) (?:in)?to (?:the |my )?(.+)", rest.lower())
         if away and away[1] in commands.ME:
@@ -386,6 +397,45 @@ def along(start, end, part, bend=0.0):
     across, down = end[0] - start[0], end[1] - start[1]
     lift = 4 * eased * (1 - eased) * bend
     return start[0] + across * eased + down * lift, start[1] + down * eased - across * lift
+
+
+def curve(points, part):
+    if len(points) == 2:
+        return along(points[0], points[1], part)
+    lengths = [math.dist(one, other) or 1 for one, other in zip(points, points[1:])]
+    part = max(0.0, min(1.0, part))
+    left, place = part * part * (3 - 2 * part) * sum(lengths), 0
+    while place < len(lengths) - 1 and left > lengths[place]:
+        left, place = left - lengths[place], place + 1
+    share = min(1.0, left / lengths[place])
+    before, start, end, after = points[max(0, place - 1)], points[place], points[place + 1], points[min(len(points) - 1, place + 2)]
+    return tuple(0.5 * (2 * b + (c - a) * share + (2 * a - 5 * b + 4 * c - d) * share ** 2 + (3 * b - a - 3 * c + d) * share ** 3) for a, b, c, d in zip(before, start, end, after))
+
+
+def nearest_mark(image, reach=14, largest=44):
+    pixels = np.asarray(image.convert("RGB"), np.int16)
+    middle, high = pixels.shape[1] // 2, pixels.shape[0] // 2
+    plain = np.median(pixels.reshape(-1, 3), axis=0)
+    marked = np.abs(pixels - plain).max(axis=2) > 40
+    if marked[max(0, high - 3):high + 4, max(0, middle - 3):middle + 4].any() or not marked.any():
+        return None
+    marked = np.asarray(Image.fromarray(marked).filter(ImageFilter.MaxFilter(5)))
+    down, across = np.nonzero(marked)
+    far = np.hypot(down - high, across - middle)
+    if far.min() > reach:
+        return None
+    waiting, blob = [(int(down[far.argmin()]), int(across[far.argmin()]))], set()
+    while waiting:
+        spot = waiting.pop()
+        if spot in blob or not (0 <= spot[0] < marked.shape[0] and 0 <= spot[1] < marked.shape[1]) or not marked[spot]:
+            continue
+        blob.add(spot)
+        waiting += [(spot[0] + 1, spot[1]), (spot[0] - 1, spot[1]), (spot[0], spot[1] + 1), (spot[0], spot[1] - 1)]
+    top, left = (min(spot[side] for spot in blob) for side in (0, 1))
+    bottom, right = (max(spot[side] for spot in blob) for side in (0, 1))
+    if max(bottom - top, right - left) > largest or not top or not left or bottom == marked.shape[0] - 1 or right == marked.shape[1] - 1:
+        return None
+    return (left + right) // 2 - middle, (top + bottom) // 2 - high
 
 
 class PC:
@@ -1134,6 +1184,20 @@ class PC:
             pass
         return self.read_spot(spot)
 
+    def settle_on(self, spot):
+        if exe_of(self.hwnd) in UNDOABLE | {"resolve.exe", "acad.exe", "blender.exe"} or self.whole:
+            return spot
+        try:
+            left, top = spot[0] - 45, spot[1] - 45
+            picture = self.portrait(self.hwnd)
+            edge = win32gui.GetWindowRect(self.hwnd)
+            if not picture or left < edge[0] or top < edge[1] or left + 91 > edge[2] or top + 91 > edge[3]:
+                return spot
+            moved = nearest_mark(picture.crop((left - edge[0], top - edge[1], left - edge[0] + 91, top - edge[1] + 91)))
+        except Exception:
+            return spot
+        return (spot[0] + moved[0], spot[1] + moved[1]) if moved else spot
+
     def read_spot(self, spot):
         near = [e for e in [*self.seen.values(), *self.extra.values()] if e.kind == "word" and e.rect[0] - 12 <= spot[0] <= e.rect[2] + 12 and e.rect[1] - 12 <= spot[1] <= e.rect[3] + 12]
         return (spot, None, near[0].kind, near[0].name) if near else (spot, None, "", "")
@@ -1191,6 +1255,8 @@ class PC:
 
     def do_click(self, action):
         spot, item, kind, name = self.target(action)
+        if action.get("id") is None and (not item or kind in ("", "document")) and not name:
+            spot = self.settle_on(spot)
         hwnd, top = self.window_at(spot)
         self.pause(self.travel(spot))
         plainly = (action.get("button") or "left") == "left" and (action.get("count") or 1) == 1
@@ -1553,23 +1619,54 @@ class PC:
         hwnd, source = self.window_at(start)
         landing = self.window_at(end)[1]
         self.refuse(self.shield.dragging(source, landing, self.outside(landing)))
+        points = [start, *(self.target(dict(spot))[0] for spot in action.get("path", [])), end]
+        for between in points[1:-1]:
+            self.window_at(between)
+        down, up, held = BUTTONS[action.get("button") or "left"]
         self.pause(self.travel(start))
-        self.post(hwnd, 0x200, 0, start)
-        self.post(hwnd, 0x201, 1, start)
-        spot = start
-        try:
-            seconds, began, part = max(0.18, self.travel(end, True)), time.monotonic(), 0
-            while part < 1:
-                self.pause(0.012)
-                part = min(1, (time.monotonic() - began) / seconds)
-                spot = tuple(round(v) for v in along(start, end, part))
-                self.post(hwnd, 0x200, 1, spot)
-        finally:
-            self.post(hwnd, 0x202, 0, spot)
+        with self.holding(action.get("hold")) as flags:
+            self.post(hwnd, 0x200, flags, start)
+            self.post(hwnd, down, held | flags, start)
+            spot = start
+            try:
+                self.trace(points, action.get("slow"), lambda at: self.post(hwnd, 0x200, held | flags, at))
+                spot = end
+            finally:
+                self.post(hwnd, up, flags, spot)
         if exe_of(self.hwnd) == PAINT:
             painted = self.hwnd
             self.note.sure(lambda: self.press_in(painted, "ctrl+z"))
         self.follow()
+
+    def trace(self, points, slow, move):
+        length = sum(math.dist(one, other) for one, other in zip(points, points[1:]))
+        seconds = max(0.18, self.tempo * (0.2 + 0.25 * min(4, length / 1600))) * (5 if slow else 1)
+        if len(points) == 2:
+            self.show("cursor", (points[1], seconds, True))
+        began, part = time.monotonic(), 0
+        while part < 1:
+            self.pause(0.012)
+            part = min(1, (time.monotonic() - began) / seconds)
+            spot = tuple(round(v) for v in curve(points, part))
+            if len(points) > 2:
+                self.show("cursor", (spot, 0.012, True))
+            move(spot)
+        self.pointer = points[-1]
+
+    @contextmanager
+    def holding(self, names):
+        if not names:
+            yield 0
+            return
+        codes = [HOLDS[name][0] for name in names]
+        with self.borrow():
+            send([key_event(code, 0, 0) for code in codes])
+            try:
+                time.sleep(0.03)
+                yield sum(HOLDS[name][1] for name in names)
+                time.sleep(0.03)
+            finally:
+                send([key_event(code, 0, 2) for code in reversed(codes)])
 
     def do_scroll(self, action):
         if action.get("id") is not None or action.get("x") is not None:
@@ -1580,7 +1677,8 @@ class PC:
         hwnd, _ = self.window_at(spot)
         self.pause(self.travel(spot))
         delta = int(max(-30, min(30, action["amount"])) * -120)
-        win32gui.PostMessage(hwnd, 0x20A, (delta & 0xFFFF) << 16, (spot[1] & 0xFFFF) << 16 | (spot[0] & 0xFFFF))
+        with self.holding(action.get("hold")) as flags:
+            win32gui.PostMessage(hwnd, 0x20A, (delta & 0xFFFF) << 16 | flags, (spot[1] & 0xFFFF) << 16 | (spot[0] & 0xFFFF))
         self.pause(0.1)
 
     def do_fill(self, action):
@@ -2041,7 +2139,7 @@ class PC:
         client = auto.uiautomation._AutomationClient.instance()
         api, core = client.IUIAutomation, client.UIAutomationCore
         request = api.CreateCacheRequest()
-        for prop in (30000, 30001, 30003, 30005, 30008, 30019, 30045, 30079, 30086, 30096):
+        for prop in (30000, 30001, 30003, 30005, 30008, 30011, 30013, 30019, 30045, 30079, 30086, 30096):
             request.AddProperty(prop)
         found, seen, hwnd = {}, set(), window or self.here()
         bars = [w for w in (win32gui.FindWindow("Shell_TrayWnd", None), win32gui.FindWindow("Shell_SecondaryTrayWnd", None)) if w and w != hwnd] if self.wants_taskbar else []
@@ -2052,30 +2150,43 @@ class PC:
             except Exception:
                 continue
             for index in range(min(items.Length, 3000)):
-                item = items.GetElement(index)
-                kind = KINDS.get(item.CachedControlType)
-                box = item.CachedBoundingRectangle
-                rect = box.left, box.top, box.right, box.bottom
-                name = " ".join(shield.clean(item.CachedName).split())[:300]
-                if not kind or rect[2] - rect[0] < 3 or rect[3] - rect[1] < 3 or not inside(rect, edge) or (not name and kind not in ("edit", "document", "combobox")):
+                try:
+                    self.take_in(items.GetElement(index), source, edge, found, seen)
+                except comtypes.COMError:
                     continue
-                if (kind, name, rect) in seen:
-                    continue
-                seen.add((kind, name, rect))
-                value = "" if item.CachedIsPassword else " ".join(shield.clean(item.GetCachedPropertyValue(30045)).split())[:2000]
-                state = ""
-                if kind == "checkbox" or item.GetCachedPropertyValue(30086) == 1:
-                    state = {0: " (off)", 1: " (on)"}.get(item.GetCachedPropertyValue(30086), "")
-                elif kind == "button" and (item.GetCachedPropertyValue(30096) or 0) & 8:
-                    state = " (on)"
-                elif kind in ("item", "tab", "radio", "treeitem", "row") and item.GetCachedPropertyValue(30079) is True:
-                    state = " (selected)"
-                if kind in ("edit", "document") and item.GetCachedPropertyValue(30008) is True:
-                    state = " (focused)"
-                made = item.GetCachedPropertyValue(30000)
-                key = (source, tuple(made)) if isinstance(made, (tuple, list)) and made else (source, kind, name, rect)
-                found[key] = Element(kind, name, value, state, rect, item)
         return without_echoes(found)
+
+    def take_in(self, item, source, edge, found, seen):
+        kind, box = KINDS.get(item.CachedControlType), item.CachedBoundingRectangle
+        rect = box.left, box.top, box.right, box.bottom
+        name = " ".join(shield.clean(item.CachedName).split())[:300]
+        if not kind or rect[2] - rect[0] < 3 or rect[3] - rect[1] < 3 or not inside(rect, edge):
+            return
+        if not name and kind in ("button", "menuitem", "link", "image"):
+            name = self.name_for(item)
+        if not name and kind not in ("edit", "document", "combobox") or (kind, name, rect) in seen:
+            return
+        seen.add((kind, name, rect))
+        value = "" if item.CachedIsPassword else " ".join(shield.clean(item.GetCachedPropertyValue(30045)).split())[:2000]
+        state = ""
+        if kind == "checkbox" or item.GetCachedPropertyValue(30086) == 1:
+            state = {0: " (off)", 1: " (on)"}.get(item.GetCachedPropertyValue(30086), "")
+        elif kind == "button" and (item.GetCachedPropertyValue(30096) or 0) & 8:
+            state = " (on)"
+        elif kind in ("item", "tab", "radio", "treeitem", "row") and item.GetCachedPropertyValue(30079) is True:
+            state = " (selected)"
+        if kind in ("edit", "document") and item.GetCachedPropertyValue(30008) is True:
+            state = " (focused)"
+        made = item.GetCachedPropertyValue(30000)
+        key = (source, tuple(made)) if isinstance(made, (tuple, list)) and made else (source, kind, name, rect)
+        found[key] = Element(kind, name, value, state, rect, item)
+
+    def name_for(self, item):
+        told = " ".join(shield.clean(item.GetCachedPropertyValue(30013)).split())[:60]
+        made = "" if told else " ".join(files.words_of(re.sub(r"[_\W]+", " ", str(item.GetCachedPropertyValue(30011) or ""))))
+        made = "" if re.search(r"\d{2}|[a-f\d]{8}", made) else re.sub(r"\b(?:btn|button|icon|img|image|id|ctl|control|part|radix|react|view)\b", " ", made)
+        name = told or " ".join(made.split())[:40]
+        return name if name and self.wanted & useful_words(name) else ""
 
     @property
     def wants_taskbar(self):
