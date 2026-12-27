@@ -240,3 +240,12 @@ def test_hints_stay_small(group, most):
 @pytest.mark.parametrize("said", ["open Notepad", "play some music", "what's the weather", "click the send button", "reply to this email", "turn the volume down"])
 def test_everyday_requests_carry_no_new_hint(said):
     assert not {one.name for one in kit.wanted(said)} & {"mail", "todo", "style", "research", "form", "print"}
+
+
+@pytest.mark.parametrize("request_, groups", [
+    ("play some music", []), ("Zephyr, play the next song", []), ("pause the video", []), ("watch a video on YouTube", []), ("cut the part where they pause in the video", ["media"]),
+    ("open the video and cut the pauses", ["files", "media"]), ("make these pictures 1080 wide", ["pictures"]),
+    ("compare these two contracts", ["papers"]), ("compare the best laptops", ["research"]), ("write it the way I write", ["style"]),
+])
+def test_only_requests_that_need_a_tool_carry_its_hint(request_, groups):
+    assert [one.name for one in kit.wanted(request_)] == groups

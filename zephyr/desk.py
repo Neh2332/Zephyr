@@ -29,8 +29,8 @@ TITLES = re.compile(r"\b(?:to[- ]?dos?|action items?|next steps?|follow[- ]?ups?
 
 group("mail", r"\b(?:new|draft|write|send|compose|make)\b[^.]*\be-?mail\b|\be-?mail (?!is|was|says|from)\w+|\b(?:calendar|appointment|meeting|event|schedule)\b", "tool draft | TO | SUBJECT | BODY opens a new email filled in, unsent. tool event | TITLE | DAY AND TIME | MINUTES | PLACE opens it in the calendar, unsaved.")
 group("todo", rf"\b{TODO}\b|\baction items?\b", "tool todo | THING; THING. tool todos. tool tododone | THING. tool calltodo adds them from the latest call.")
-group("style", r"\b(?:writing style|how i write|sound like me|my (?:own )?(?:style|voice|tone))\b", "tool style | FILE learns how they write.")
-group("research", r"\b(?:research|look into|compare|sources?|cite|citations?|find out (?:about|more)|report on|table)\b", "tool source | FACT keeps a fact with the open page's address. tool report | TITLE | SUMMARY saves them all as a Word file. tool grab saves the page's table as a spreadsheet.")
+group("style", r"\b(?:writing style|how i write|the way i (?:write|sound)|sound like me|my (?:own )?(?:style|voice|tone))\b", "tool style | FILE learns how they write.")
+group("research", r"\b(?:research|look into|compare (?:the )?(?:best|top|prices?|reviews?)|sources?|cite|citations?|find out (?:about|more)|report on|table)\b", "tool source | FACT keeps a fact with the open page's address. tool report | TITLE | SUMMARY saves them all as a Word file. tool grab saves the page's table as a spreadsheet.")
 group("form", r"\bforms?\b|\bfill (?:it |this |that )?(?:in|out)\b", "tool form | SPREADSHEET | ROW fills the open form from a row and never submits it.")
 group("print", r"\bprint(?:er|ing|s|ed)?\b|\bscan(?:ner|ning)?\b|\b(?:bar ?codes?|qr)\b", "tool print | FILE | COPIES. tool scan | NAME (from the scanner). tool readcode | FILE or screen. tool makecode | TEXT.")
 
