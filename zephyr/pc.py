@@ -1,0 +1,1825 @@
+import base64
+import ctypes
+import difflib
+import io
+import math
+import os
+import re
+import subprocess
+import threading
+import time
+import winreg
+from collections import namedtuple
+from contextlib import contextmanager
+from ctypes import wintypes
+from pathlib import Path
+
+import mss
+import numpy as np
+import uiautomation as auto
+import win32api
+import win32clipboard
+import win32con
+import win32gui
+import win32process
+import win32ui
+from win32com.client import Dispatch
+from PIL import Image, ImageChops, ImageDraw
+
+import alerts
+import alongside
+import commands
+import history
+import monitors
+import pictures
+import reflex
+import shield
+from sharing import KeysHeld, key_event, send
+
+SHOT = (1280, 720)
+FRAME = 0.012
+KNOWN_AS = {"msedge": "Microsoft Edge", "code": "Visual Studio Code", "olk": "Outlook", "winword": "Word", "powerpnt": "PowerPoint", "windowsterminal": "Terminal"}
+VAULTS = {"1password.exe", "bitwarden.exe", "keepass.exe", "keepassxc.exe", "dashlane.exe", "protonpass.exe", "proton pass.exe", "nordpass.exe", "enpass.exe", "lastpass.exe"}
+SENDS_ON_ENTER = {"slack.exe", "discord.exe", "teams.exe", "ms-teams.exe", "whatsapp.exe", "whatsapp.root.exe", "telegram.exe", "signal.exe", "messenger.exe", "outlook.exe", "olk.exe", "claude.exe", "chatgpt.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "openconsole.exe", "conhost.exe", "tabby.exe", "wezterm-gui.exe", "mintty.exe", "code.exe", "cursor.exe", "windsurf.exe"}
+CHAT_TITLES = re.compile(r"slack|discord|gmail|outlook|whatsapp|messenger|telegram|teams|instagram|linkedin|reddit|chatgpt|claude|checkout|payment|compose|inbox", re.I)
+RISKY = re.compile(r"\b(delete|remove|erase|wipe|format|uninstall|discard|don.?t save|overwrite|replace|empty|reset|send|reply|post|publish|submit|share|tweet|buy|pay|purchase|order|checkout|subscribe|donate|transfer|confirm|accept|agree|authorize|allow|sign out|log out|shut ?down|restart|merge|push|commit|deploy|approve|run|execute|always allow)\b", re.I)
+UNDOABLE = {"mspaint.exe", "paintdotnet.exe", "photoshop.exe", "notepad.exe", "notepad++.exe", "wordpad.exe", "krita.exe", "figma.exe"} | {f"gimp-{n}.exe" for n in ("2.10", "3.0", "3")}
+UNDOABLE_KEYS = UNDOABLE | {"winword.exe", "excel.exe", "powerpnt.exe", "onenote.exe"}
+AGENTS = re.compile(r"\b(continue|proceed|start|implement)\b", re.I)
+OPENS_A_BOX = re.compile(r"(?:reply|reply all|reply to .+|comment|share|send feedback|format|run (?:and debug|menu))\W*", re.I)
+ROWS = {"row", "treeitem", "item", "text", "document"}
+TERMINALS = {"cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "openconsole.exe", "conhost.exe", "tabby.exe", "wezterm-gui.exe", "mintty.exe"}
+TOUCHING = {"typealong", "type", "fill", "picture", "drag", "chase", "echo"}
+LONGEST_READ = 6000
+EDITS = re.compile(r"\b(delete|remove|erase|format|replace)\b", re.I)
+PAINT = "mspaint.exe"
+PAINT_TOOLS = {"Pencil", "Fill with color", "Text", "Eraser", "Color picker", "Magnifier"}
+RISKY_KEYS = {"delete", "shift+delete", "ctrl+d", "ctrl+enter", "alt+f4", "win+r", "win+x", "ctrl+w", "ctrl+s"}
+KINDS = {50000: "button", 50002: "checkbox", 50003: "combobox", 50004: "edit", 50005: "link", 50006: "image", 50007: "item", 50011: "menuitem", 50013: "radio", 50015: "slider", 50016: "spinner", 50019: "tab", 50020: "text", 50024: "treeitem", 50029: "row", 50030: "document", 50031: "button"}
+KEYS = {"enter": 13, "tab": 9, "esc": 27, "escape": 27, "space": 32, "backspace": 8, "delete": 46, "insert": 45, "home": 36, "end": 35, "pageup": 33, "pagedown": 34, "left": 37, "up": 38, "right": 39, "down": 40, "ctrl": 17, "control": 17, "shift": 16, "alt": 18, "win": 91, "printscreen": 44, "plus": 187, "minus": 189, "comma": 188, "period": 190, "slash": 191, "volumemute": 173, "volumedown": 174, "volumeup": 175, "nexttrack": 176, "prevtrack": 177, "playpause": 179, **{f"f{i}": 111 + i for i in range(1, 13)}}
+EXTENDED = {33, 34, 35, 36, 37, 38, 39, 40, 45, 46, 91, 173, 174, 175, 176, 177, 179}
+LISTED, CHANGES, FOUND = 90, 50, 30
+FLAT = {"text", "image"}
+WATCHED = [code for code in range(1, 0xFF) if code not in (3, 7, 10, 11, 0x87, 0xA3, 0xFF)]
+AHEAD = {"typealong", "open", "focus", "move", "click", "fill", "type", "key", "scroll", "drag", "picture", "chase", "echo"}
+QUIET = {"draw", "wait", "at", "when", "remember", "forget"}
+SHAPES = {"circle", "box", "arrow", "note"}
+SMALL_WORDS = {"the", "and", "for", "that", "this", "with", "then", "from", "into", "open", "click", "type", "please", "can", "you"}
+GOING = re.compile(r"\b(delete|remove|trash|archive)\b|ctrl\+[wd]\b|alt\+f4", re.I)
+HARMLESS_KEYS = {"esc", "tab", "shift+tab", "home", "end", "pageup", "pagedown", "left", "right", "up", "down", "ctrl+home", "ctrl+end", "ctrl+c", "ctrl+a", "ctrl+f", "ctrl+l", "f5", "ctrl+r", "ctrl+tab", "ctrl+shift+tab", "win", "win+a", "win+shift+s", "ctrl+plus", "ctrl+minus"}
+OPPOSITE = {"volumeup": "volumedown", "volumedown": "volumeup", "volumemute": "volumemute", "playpause": "playpause", "nexttrack": "prevtrack", "prevtrack": "nexttrack", "win+d": "win+d", "f11": "f11", "alt+left": "alt+right", "alt+right": "alt+left", "ctrl+z": "ctrl+y", "ctrl+y": "ctrl+z"}
+SNAPS = {"win+up", "win+down", "win+left", "win+right"}
+BROWSERS = {"chrome.exe", "msedge.exe", "firefox.exe", "helium.exe", "brave.exe", "opera.exe", "vivaldi.exe"}
+Element = namedtuple("Element", "kind name value state rect item")
+BUTTONS = {"left": (0x201, 0x202, 1), "right": (0x204, 0x205, 2), "middle": (0x207, 0x208, 16)}
+
+user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+
+
+class Stopped(Exception):
+    pass
+
+
+def path_of(hwnd):
+    pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+    handle = kernel32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return ""
+    size, name = wintypes.DWORD(1024), ctypes.create_unicode_buffer(1024)
+    kernel32.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(size))
+    kernel32.CloseHandle(handle)
+    return name.value
+
+
+def exe_of(hwnd):
+    return os.path.basename(path_of(hwnd)).lower()
+
+
+def cloaked(hwnd):
+    hidden = ctypes.c_int()
+    ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(hidden), 4)
+    return bool(hidden.value)
+
+
+def visible_windows():
+    found = []
+
+    def visit(hwnd, _):
+        if win32gui.IsWindowVisible(hwnd) and not cloaked(hwnd) and win32process.GetWindowThreadProcessId(hwnd)[1] != os.getpid():
+            found.append(hwnd)
+
+    win32gui.EnumWindows(visit, None)
+    return found
+
+
+def owner_of(hwnd):
+    return win32process.GetWindowThreadProcessId(hwnd)[1]
+
+
+def parent_of(pid):
+    handle = kernel32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return 0
+    facts = (ctypes.c_size_t * 6)()
+    failed = ctypes.windll.ntdll.NtQueryInformationProcess(wintypes.HANDLE(handle), 0, facts, ctypes.sizeof(facts), None)
+    kernel32.CloseHandle(handle)
+    return 0 if failed else facts[5]
+
+
+def is_page(hwnd):
+    return win32gui.GetClassName(hwnd) == "Chrome_WidgetWin_1" and bool(win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE) & win32con.WS_EX_NOACTIVATE) and exe_of(hwnd) == "msedgewebview2.exe"
+
+
+def size_of(hwnd):
+    left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+    return (right - left) * (bottom - top)
+
+
+def page_of(hwnd):
+    if not win32gui.IsWindow(hwnd) or win32gui.GetClassName(hwnd).startswith("Chrome_"):
+        return 0
+    edge, pid = win32gui.GetWindowRect(hwnd), owner_of(hwnd)
+    pages = [w for w in visible_windows() if is_page(w) and inside(win32gui.GetWindowRect(w), edge) and parent_of(owner_of(w)) == pid]
+    return max(pages, key=size_of, default=0)
+
+
+def host_of(hwnd):
+    if not hwnd or not win32gui.IsWindow(hwnd) or not is_page(hwnd):
+        return hwnd
+    edge, pid = win32gui.GetWindowRect(hwnd), parent_of(owner_of(hwnd))
+    return next((w for w in visible_windows() if owner_of(w) == pid and inside(edge, win32gui.GetWindowRect(w))), hwnd)
+
+
+def windows():
+    return [w for w in visible_windows() if win32gui.GetWindowText(w) and win32gui.GetClassName(w) != "Progman" and not is_page(w)]
+
+
+def parse_keys(combo):
+    codes = []
+    for part in combo.lower().replace(" ", "").split("+"):
+        if part in KEYS:
+            codes.append(KEYS[part])
+        elif len(part) == 1 and part.isalnum():
+            codes.append(ord(part.upper()))
+        else:
+            raise ValueError(f"Unknown key: {part}")
+    return codes
+
+
+def normal_combo(combo):
+    parts = combo.lower().replace(" ", "").replace("control", "ctrl").replace("escape", "esc").split("+")
+    order = ["ctrl", "alt", "shift", "win"]
+    return "+".join([m for m in order if m in parts] + [p for p in parts if p not in order])
+
+
+def names_in(hwnd, only_text=False, client=None):
+    if not win32gui.IsWindow(hwnd):
+        return None
+    client = client or auto.uiautomation._AutomationClient.instance()
+    api, core = client.IUIAutomation, client.UIAutomationCore
+    request = api.CreateCacheRequest()
+    for prop in (30003, 30005, 30019, 30045):
+        request.AddProperty(prop)
+    try:
+        items = api.ElementFromHandle(page_of(hwnd) or hwnd).FindAllBuildCache(core.TreeScope_Descendants, api.CreatePropertyCondition(30003, 50020) if only_text else api.CreateTrueCondition(), request)
+        found = []
+        for index in range(min(items.Length, 6000)):
+            item = items.GetElement(index)
+            words = [" ".join((item.CachedName or "").split())]
+            if not only_text and not item.CachedIsPassword:
+                words.append(" ".join(str(item.GetCachedPropertyValue(30045) or "").split())[:300])
+            found += [w for w in dict.fromkeys(words) if w]
+        return found
+    except Exception:
+        return []
+
+
+def risk_of_click(name, exe="", kind="button", typed=True):
+    if kind in ROWS and len((name or "").split()) > 4 or not typed and OPENS_A_BOX.fullmatch(name or ""):
+        return False
+    if exe in SENDS_ON_ENTER - {"slack.exe", "discord.exe", "outlook.exe", "olk.exe"} or exe.startswith("t3"):
+        if kind not in ROWS and AGENTS.search(name or "") and len((name or "").split()) < 5:
+            return True
+    return bool(RISKY.search(EDITS.sub("", name or "") if exe in UNDOABLE else name or ""))
+
+
+def risk_of_keys(combo, exe, title):
+    combo = normal_combo(combo)
+    if exe in UNDOABLE_KEYS and combo in ("delete", "shift+delete"):
+        return False
+    if combo in RISKY_KEYS:
+        return True
+    return combo.split("+")[-1] == "enter" and (exe in SENDS_ON_ENTER or exe.startswith("t3") or bool(CHAT_TITLES.search(title)))
+
+
+def parse_spot(word):
+    pair = re.fullmatch(r"\(?(-?\d+),(-?\d+)\)?", word)
+    if pair:
+        return {"x": int(pair[1]), "y": int(pair[2])}
+    if re.fullmatch(r"\[?\d+\]?", word):
+        return {"id": int(word.strip("[]"))}
+    raise ValueError(f"{word} is not an element number or x,y")
+
+
+def parse_step(step):
+    verb, _, rest = step.strip().partition(" ") if not step[:5].lower() == "type " else ("type", " ", step[5:])
+    verb = verb.lower()
+    if verb == "type":
+        if not rest:
+            raise ValueError("Nothing to type")
+        return {"do": "type", "text": rest}
+    rest = rest.strip()
+    words = re.sub(r"(\d)\s*,\s*(-?\d)", r"\1,\2", rest).split() if verb != "fill" else rest.split(None, 1)
+    if verb in ("open", "focus", "key", "typealong") and rest:
+        return {"do": verb, "text": rest}
+    if verb == "click" and words:
+        extra = {w.lower() for w in words[1:]}
+        return {"do": "click", **parse_spot(words[0]), "button": next((b for b in ("right", "middle") if b in extra), "left"), "count": 2 if "double" in extra else 1}
+    if verb == "fill" and words:
+        return {"do": "fill", **parse_spot(words[0]), "text": words[1] if len(words) > 1 else ""}
+    if verb == "drag" and len(words) >= 2:
+        end = parse_spot(words[-1])
+        return {"do": "drag", **parse_spot(words[0]), **{f"to_{key}": value for key, value in end.items()}}
+    if verb == "scroll" and words:
+        amount = {"down": 5, "up": -5}.get(words[0].lower())
+        spot = parse_spot(words[-1]) if len(words) > 1 and re.search(r"\d", words[-1]) else {}
+        return {"do": "scroll", "amount": float(words[0]) if amount is None else amount, **spot}
+    if verb == "move":
+        found = re.fullmatch(rf"(.+?)(?: from ({monitors.NAMED})(?: monitor)?)? to ({monitors.NAMED})(?: monitor)?", rest, re.I)
+        if not found:
+            raise ValueError("Say which window and which monitor, such as move Notepad to left")
+        return {"do": "move", "text": found[1], "from": found[2], "to": found[3]}
+    if verb == "at":
+        return {"do": "at", "alert": alerts.written(rest)}
+    if verb == "when":
+        found = re.fullmatch(r"(?:(?P<still>still)|(?P<target>.+?) (?P<kind>gone|shows)) (?P<action>tell|do) (?P<text>.+)", rest, re.I | re.S)
+        if not found:
+            raise ValueError("Write it like: when 12 gone tell The download is done")
+        return {"do": "when", "kind": (found["still"] or found["kind"]).lower(), "target": (found["target"] or "").strip(" '\""), "action": found["action"].lower(), "text": found["text"][:500]}
+    if verb in ("remember", "forget") and rest:
+        return {"do": verb, "text": rest}
+    if verb == "read":
+        return {"do": "read"}
+    if verb in ("find", "shot"):
+        return {"do": verb, "text": rest}
+    if verb == "echo":
+        return {"do": "echo", **(parse_spot(words[0]) if words else {}), "count": int(words[1]) if len(words) > 1 and words[1].isdigit() else 0}
+    if verb == "chase" and words:
+        return {"do": "chase", **parse_spot(words[0]), "count": int(words[1]) if len(words) > 1 and words[1].isdigit() else 0}
+    if verb == "picture" and rest.startswith("<"):
+        return {"do": "picture", "text": rest}
+    if verb == "wait":
+        return {"do": "wait", "amount": float(words[0]) if words else 1}
+    if verb in SHAPES and words:
+        return {"do": "draw", "kind": verb, **parse_spot(words[0]), "text": " ".join(words[1:])}
+    raise ValueError(f"Unknown step: {step[:60]}")
+
+
+def useful_words(text):
+    return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 2 or w.isdigit()} - SMALL_WORDS
+
+
+def inside(inner, outer):
+    x, y = (inner[0] + inner[2]) // 2, (inner[1] + inner[3]) // 2
+    return outer[0] <= x <= outer[2] and outer[1] <= y <= outer[3]
+
+
+def without_echoes(found):
+    solid = [e for e in found.values() if e.kind not in FLAT and e.kind != "document" and e.name]
+    kept = {}
+    for key, element in found.items():
+        if element.kind in FLAT and any(element.name in e.name and inside(element.rect, e.rect) for e in solid):
+            continue
+        kept[key] = element
+    return kept
+
+
+def label(number, element, longest=60):
+    long = longest * 2 if element.kind == "text" else longest
+    line = f"{number} {element.name[:long]}".rstrip() + element.state
+    if element.value and element.value != element.name:
+        line += f" = {element.value[:80 if '://' in element.value[:12] else 300 if element.kind in ('edit', 'document') else longest]}"
+    return line
+
+
+def listing(pairs, longest=60, group=False):
+    alike = {}
+    for number, element in pairs if group else ():
+        alike.setdefault((element.kind, element.name, element.state, element.value), []).append(number)
+    lines, last = [], ""
+    for number, element in pairs:
+        same = alike.get((element.kind, element.name, element.state, element.value), ())
+        if len(same) > 3 and number != same[0]:
+            continue
+        shown = label(number if len(same) <= 3 else ranges(same).replace(" ", ""), element, longest)
+        if element.kind == last:
+            lines[-1] += " | " + shown
+        else:
+            lines.append(f"{element.kind} {shown}")
+        last = element.kind
+    return lines
+
+
+def beside(pairs, spots):
+    kept = set()
+    for spot in spots:
+        top, bottom = pairs[spot][1].rect[1], pairs[spot][1].rect[3]
+        kept |= {i for i in range(max(0, spot - 3), min(len(pairs), spot + 4)) if i == spot or top <= sum(pairs[i][1].rect[1::2]) / 2 <= bottom}
+    return [pairs[i] for i in sorted(kept)]
+
+
+def differs(before, after):
+    if not before or not after:
+        return False
+    return before.size != after.size or sum(max(low, high) > 24 for low, high in ImageChops.difference(before, after).getextrema()) > 0
+
+
+def ranges(numbers):
+    runs = []
+    for number in sorted(numbers):
+        if runs and number == runs[-1][1] + 1:
+            runs[-1][1] = number
+        else:
+            runs.append([number, number])
+    return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
+
+
+def along(start, end, part, bend=0.0):
+    part = max(0.0, min(1.0, part))
+    eased = part ** 3 * (10 - 15 * part + 6 * part * part)
+    across, down = end[0] - start[0], end[1] - start[1]
+    lift = 4 * eased * (1 - eased) * bend
+    return start[0] + across * eased + down * lift, start[1] + down * eased - across * lift
+
+
+class PC:
+    def __init__(self, show, confirm):
+        self.show, self.confirm = show, confirm
+        self.stop = threading.Event()
+        self.elements, self.hwnd, self.view, self.own_esc = {}, 0, None, 0.0
+        self.apps, self.tempo, self.shot, self.pointer = {}, 1.0, SHOT, None
+        self.wanted, self.shapes, self.moved, self.sure = set(), [], False, False
+        self.began_at, self.used_at, self.sent_at, self.held, self.stepped_from, self.step_at, self.whole = 0.0, 0.0, 0.0, False, 0, 0.0, False
+        self.tool, self.early, self.typed, self.agreed, self.only_watching = "", None, {}, set(), False
+        self.alerts, self.memory, self.mem, self.watch, self.unwatch = None, None, None, lambda found: None, lambda found: None
+        self.journal, self.note, self.opened = [], history.Note(""), {}
+        self.shield, self.sites = shield.Shield(), {}
+        self.forget()
+
+    def forget(self):
+        self.numbers, self.known = {}, ({}, 0, None)
+
+    def refuse(self, why):
+        if not why or self.sure:
+            return
+        self.shield.blocks += 1
+        self.note.what, self.note.kind = f"Blocked: {self.note.what}", "safe"
+        self.show("blocked", why)
+        if self.shield.blocks >= shield.MOST_BLOCKS:
+            self.stop.set()
+        raise shield.Blocked(f"Blocked for the user's safety: {why}. Don't try it another way. Do the rest of what they asked, or say what was blocked.")
+
+    def place(self, hwnd, fresh=False):
+        try:
+            title, exe = win32gui.GetWindowText(hwnd), exe_of(hwnd)
+        except Exception:
+            return shield.Place()
+        if fresh and exe in BROWSERS and self.alive(hwnd) and self.sites.get(hwnd, ("",))[0] != title:
+            self.note_site(hwnd, title, self.scan().values())
+        known, site = self.sites.get(hwnd, ("", ""))
+        return shield.Place(site if known == title else "", title, exe)
+
+    def note_site(self, hwnd, title, found):
+        address = next((e.value for e in found if e.kind == "document" and "://" in e.value[:12]), "")
+        self.sites[hwnd] = title, shield.split_address(address)[1] if address else ""
+
+    def saw(self, found):
+        try:
+            self.note_site(self.hwnd, win32gui.GetWindowText(self.hwnd), found)
+        except Exception:
+            pass
+        self.shield.saw(self.place(self.hwnd), "\n".join(dict.fromkeys(words for e in found for words in (e.name, e.value) if words)))
+
+    def outside(self, hwnd):
+        exe = exe_of(hwnd)
+        return exe in BROWSERS or exe in SENDS_ON_ENTER - TERMINALS or exe.startswith("t3") or bool(CHAT_TITLES.search(win32gui.GetWindowText(hwnd)))
+
+    def sort_of(self, hwnd):
+        if exe_of(hwnd) in TERMINALS:
+            return "terminal"
+        return "files" if win32gui.GetClassName(hwnd) == "#32770" else ""
+
+    def field_name(self, hwnd):
+        try:
+            return auto.GetFocusedControl().Name or "" if self.front() == hwnd else ""
+        except Exception:
+            return ""
+
+    def weigh_text(self, text, hwnd, field=None):
+        if self.sure:
+            return
+        field = self.field_name(hwnd) if field is None else field
+        self.refuse(self.shield.typing(text, self.place(hwnd, True), field, self.outside(hwnd), self.sort_of(hwnd), self.typed.get(hwnd, "")))
+        self.shield.wrote.append(text)
+
+    def weigh_paste(self, hwnd):
+        pasted = self.clipboard()
+        if self.shield.copied and pasted and not self.sure:
+            source, _ = self.shield.copied
+            self.shield.saw(source, pasted)
+        self.weigh_text(pasted, hwnd)
+
+    def clipboard(self):
+        for _ in range(5):
+            try:
+                win32clipboard.OpenClipboard()
+            except Exception:
+                time.sleep(0.02)
+                continue
+            try:
+                return win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT) if win32clipboard.IsClipboardFormatAvailable(win32con.CF_UNICODETEXT) else ""
+            except Exception:
+                return ""
+            finally:
+                win32clipboard.CloseClipboard()
+        return ""
+
+    @property
+    def known(self):
+        return self.told, self.told_window, self.told_others
+
+    @known.setter
+    def known(self, value):
+        self.told, self.told_window, self.told_others = value
+
+    def front(self):
+        return host_of(win32gui.GetForegroundWindow())
+
+    def in_front(self):
+        hwnd = self.front()
+        if not hwnd or (win32api.GetTickCount() - win32api.GetLastInputInfo()) & 0xFFFFFFFF > 60000 or exe_of(hwnd) in VAULTS:
+            return None
+        stem = exe_of(hwnd).removesuffix(".exe")
+        if not stem:
+            return None
+        flat = lambda name: re.sub(r"[^a-z0-9]", "", name.lower())
+        known = [commands.short_name(name) for name in self.apps if flat(commands.short_name(name)) == flat(stem)] or [commands.short_name(name) for name in self.apps if len(flat(stem)) > 3 and flat(commands.short_name(name)).endswith(flat(stem))]
+        side = monitors.monitor_of(hwnd).side
+        return min(known, key=len) if known else KNOWN_AS.get(stem, stem), side
+
+    def here(self):
+        now = self.front()
+        if not self.in_use() and self.foreign(now):
+            self.hwnd = now
+        elif not self.alive(self.hwnd):
+            self.follow()
+        return self.hwnd
+
+    def foreign(self, hwnd):
+        return bool(hwnd) and win32process.GetWindowThreadProcessId(hwnd)[1] != os.getpid()
+
+    def alive(self, hwnd):
+        return bool(hwnd) and win32gui.IsWindow(hwnd) and win32gui.IsWindowVisible(hwnd) and not cloaked(hwnd)
+
+    def notice_user(self):
+        now = time.monotonic()
+        if now - self.sent_at < 0.08:
+            return
+        self.held = any(user32.GetAsyncKeyState(code) & 0x8000 for code in WATCHED)
+        if self.held:
+            self.used_at = now
+
+    def in_use(self):
+        return self.used_at > self.began_at
+
+    def wait_for_gap(self):
+        start = time.monotonic()
+        while self.held or time.monotonic() - self.used_at < (0.3 if time.monotonic() - start < 1.2 else 0.04):
+            if time.monotonic() - start > 0.6:
+                self.show("act", "Waiting for a gap in your typing")
+            self.pause(0.02)
+
+    def reach(self, hwnd):
+        self.raise_window(hwnd)
+        end = time.monotonic() + 0.4
+        while self.front() != hwnd and time.monotonic() < end:
+            time.sleep(0.005)
+        return self.front() == hwnd
+
+    @contextmanager
+    def borrow(self):
+        self.wait_for_gap()
+        target, users = self.guard(), self.front()
+        with KeysHeld():
+            try:
+                self.sent_at = time.monotonic()
+                if users != target and not self.reach(target):
+                    raise RuntimeError("Windows would not let me type in that window")
+                yield
+                self.sent_at = time.monotonic()
+            finally:
+                if users != target and self.alive(users) and self.front() in (target, 0):
+                    self.reach(users)
+                self.sent_at = time.monotonic()
+
+    def hand_back(self, users):
+        now = self.front()
+        if users == self.hwnd or now == users or not self.in_use() or self.used_at > self.step_at or not self.alive(users) or not self.foreign(now):
+            return
+        self.hwnd = now
+        self.sent_at = time.monotonic()
+        self.reach(users)
+
+    def begin(self, again=False, gently=False):
+        self.began_at = self.step_at = time.monotonic()
+        self.held, self.agreed, self.journal = False, set(), []
+        if again and self.alive(self.hwnd):
+            return
+        self.typed = {}
+        self.hwnd = now = self.front()
+        if now and win32process.GetWindowThreadProcessId(now)[1] != os.getpid():
+            return
+        target = next((w for w in windows() if not win32gui.IsIconic(w) and win32gui.GetClassName(w) != "Shell_TrayWnd"), None) or win32gui.FindWindow("Progman", None)
+        if not gently:
+            self.raise_window(target)
+            self.pause(0.1)
+        self.hwnd = target
+
+    def load_apps(self):
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | % { $_.Name + \"`t\" + $_.AppID }"], capture_output=True, text=True, encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW).stdout
+        self.apps = dict(line.split("\t", 1) for line in out.splitlines() if "\t" in line)
+
+    def check(self):
+        if self.stop.is_set():
+            raise Stopped("The user pressed stop.")
+
+    def pause(self, seconds):
+        if self.stop.wait(seconds):
+            self.check()
+
+    def travel(self, spot, straight=False):
+        gap = math.dist(self.pointer, spot) if self.pointer else 900
+        seconds = self.tempo * (0.2 + 0.25 * min(1, gap / 1600)) if gap > 2 else 0
+        self.pointer = spot
+        self.show("cursor", (spot, seconds, straight))
+        return seconds
+
+    def glide_to(self, hwnd):
+        if self.alive(hwnd) and not win32gui.IsIconic(hwnd):
+            left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+            self.travel(((left + right) // 2, (top + bottom) // 2))
+
+    def go_to_box(self, box):
+        try:
+            edge = box.BoundingRectangle
+            left, top, right, bottom = edge.left, edge.top, edge.right, edge.bottom
+        except Exception:
+            return
+        if right - left < 3 or bottom - top < 3 or self.pointer and inside((*self.pointer, *self.pointer), (left, top, right, bottom)):
+            return
+        self.pause(self.travel((left + min(80, (right - left) // 2), top + min(60, (bottom - top) // 2))))
+        self.show("press", self.pointer)
+
+    def frames(self, length, holding=True):
+        longest = 0.4 if holding and self.in_use() else 2.0
+        count = max(1, min(length, round(min(longest, length * 0.022) * self.tempo / FRAME)))
+        return [length * (n + 1) // count for n in range(count)]
+
+    def approve(self, what, detail=""):
+        if (what, detail) in self.agreed:
+            self.commit(what)
+            return
+        if not self.sure and not self.confirm(what, detail):
+            self.check()
+            raise PermissionError(f"The user said no to: {what}. Do not retry it another way.")
+        self.check()
+        self.commit(what)
+        if detail:
+            self.agreed.add((what, detail))
+
+    def commit(self, what):
+        if not GOING.search(what):
+            self.note.kind, self.note.back, self.note.sent = "final", None, "Ctrl+S" not in what
+
+    def guard(self):
+        if not self.alive(self.hwnd):
+            self.follow()
+        now = self.hwnd
+        if not self.alive(now):
+            raise RuntimeError("That window is closed. Focus another one first.")
+        if exe_of(now) in VAULTS:
+            raise PermissionError("Password managers are off limits.")
+        if win32gui.IsIconic(now):
+            win32gui.ShowWindow(now, win32con.SW_SHOWNOACTIVATE)
+            self.pause(0.2)
+        return now
+
+    def describe(self, action):
+        kind, text = action["do"], " ".join(str(action.get("text") or "").split())[:60]
+        if kind in ("click", "fill"):
+            name = self.elements[action["id"]].name[:60] if action.get("id") in self.elements else ""
+            return f"{'Clicking' if kind == 'click' else 'Filling in'} {name}".strip()
+        return {"open": f"Opening {text}", "focus": f"Switching to {text}", "move": f"Moving {text} to the {action.get('to')} monitor", "type": f"Typing {text}", "key": f"Pressing {text}", "scroll": "Scrolling", "drag": "Dragging", "picture": "Drawing", "chase": "Hitting targets", "echo": "Watching the pattern", "typealong": "Typing what the page shows", "wait": "Waiting", "draw": "Pointing it out", "at": "Setting a reminder", "when": "Keeping an eye on it", "remember": "Remembering that", "forget": "Forgetting that"}[kind]
+
+    def follow(self):
+        now, open_still = self.front(), self.alive(self.hwnd)
+        if now and now != self.hwnd and now != self.stepped_from and win32process.GetWindowThreadProcessId(now)[1] == self.pid:
+            self.hwnd = now
+        elif not open_still:
+            self.hwnd = next((w for w in windows() if win32process.GetWindowThreadProcessId(w)[1] == self.pid), now)
+
+    @property
+    def hwnd(self):
+        return self.window
+
+    @hwnd.setter
+    def hwnd(self, value):
+        self.window, self.pid = value, win32process.GetWindowThreadProcessId(value)[1] if value and win32gui.IsWindow(value) else 0
+
+    def carry_out(self, action):
+        self.check()
+        if self.only_watching and (action["do"] in TOUCHING or action["do"] == "key" and normal_combo(action["text"]).split("+")[-1] not in ("esc", "tab", "home", "end", "pageup", "pagedown")):
+            raise PermissionError("They only asked to be told when something happens. Use when, and don't type or start anything")
+        self.perform(action)
+
+    def perform(self, action):
+        what = self.describe(action)
+        self.jot(what, action["do"])
+        self.show("act", what)
+        self.stepped_from, self.step_at = self.front(), time.monotonic()
+        getattr(self, "do_" + action["do"])(action)
+
+    def jot(self, what, do=""):
+        self.note = history.Note(what, self.hwnd, do)
+        self.journal.append(self.note)
+        return self.note
+
+    def press_in(self, hwnd, combo):
+        if not self.alive(hwnd):
+            return
+        self.hwnd = hwnd
+        self.press(parse_keys(combo))
+        self.pause(0.1)
+
+    def shut(self, hwnd, before):
+        if not self.alive(hwnd):
+            if any(w not in before and exe_of(w) == self.opened.get(hwnd) for w in windows()):
+                raise ValueError("The window that opened was replaced by another one")
+            return
+        name, end = win32gui.GetWindowText(hwnd), time.monotonic() + 2
+        win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+        while self.alive(hwnd):
+            self.pause(0.03)
+            if time.monotonic() > end:
+                raise history.StillOpen(f"{name[:60]} is still open. It may be asking whether to save")
+
+    def settle(self, hwnd, placement, rect):
+        if not win32gui.IsWindow(hwnd):
+            return
+        win32gui.SetWindowPlacement(hwnd, (placement[0], win32con.SW_SHOWNOACTIVATE, *placement[2:]))
+        monitors.place(hwnd, rect)
+        if placement[1] in (win32con.SW_SHOWMAXIMIZED, win32con.SW_SHOWMINIMIZED):
+            win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE if placement[1] == win32con.SW_SHOWMAXIMIZED else win32con.SW_SHOWMINNOACTIVE)
+
+    def spots_of(self, chosen):
+        return [(w, win32gui.GetWindowPlacement(w), win32gui.GetWindowRect(w)) for w in chosen]
+
+    def put_back(self, spots):
+        for spot in spots:
+            self.settle(*spot)
+
+    def text_box(self):
+        try:
+            box = auto.GetFocusedControl()
+            if box.ControlType != 50004 and box.ClassName != "Edit":
+                return None
+            field = box.GetPattern(10002)
+            return field if field and not field.IsReadOnly and len(field.Value) < 100000 else None
+        except Exception:
+            return None
+
+    def refill(self, field, before, after, text):
+        same = lambda words: words.replace("\r\n", "\n").replace("\r", "\n")
+        now = same(field.Value)
+        if now == same(before):
+            return
+        if now == same(after):
+            wanted = before
+        elif text and now.count(same(text)) == 1:
+            wanted = now.replace(same(text), "")
+        else:
+            raise ValueError("The text has changed since")
+        field.SetValue(wanted)
+        self.pause(0.05)
+        if same(field.Value) != same(wanted):
+            raise ValueError("The text can't be put back")
+
+    def ahead(self, step):
+        if not self.early:
+            self.early = {"steps": [], "error": None, "open": True, "before": self.glimpse()}
+        early = self.early
+        if not early["open"]:
+            return
+        try:
+            action = parse_step(step)
+        except Exception:
+            early["open"] = False
+            return
+        if action["do"] not in AHEAD:
+            early["open"] = False
+            return
+        try:
+            self.carry_out(action)
+            early["steps"].append(step)
+        except BaseException as error:
+            early["error"], early["open"] = error, False
+
+    def run(self, steps):
+        early, self.early = self.early or {"steps": [], "error": None}, None
+        done, self.shapes, self.moved = len(early["steps"]), [], False
+        before = early["before"] if "before" in early else self.glimpse() if steps else None
+        try:
+            shot = find = ""
+            actions, broken = [], None
+            for step in steps:
+                try:
+                    actions.append(parse_step(step))
+                except Exception as error:
+                    broken = ValueError(f"\"{step[:60]}\" isn't a valid step. {error}")
+                    break
+            reading = any(a["do"] == "read" for a in actions)
+            shot = next((a["text"].lower() if re.fullmatch(rf"screen|all|{monitors.NAMED}", a["text"], re.I) else "window" for a in actions if a["do"] == "shot"), "")
+            find = " ".join(a["text"] for a in actions if a["do"] == "find")
+            actions = [a for a in actions if a["do"] not in ("shot", "find", "read")]
+            self.check()
+            if early["error"]:
+                raise early["error"]
+            if early["steps"] != steps[:done]:
+                raise RuntimeError("The steps changed while they were running")
+            for action in actions[done:]:
+                self.carry_out(action)
+                done += 1
+            if broken:
+                raise broken
+        except Stopped:
+            raise
+        except Exception as error:
+            return self.look(shot, find, f"Did {done} of {len(steps)} steps, then failed: {error}"), False
+        if self.shapes:
+            self.show("shapes", self.shapes)
+        if reading:
+            self.pause(0.3 if actions else 0)
+            return self.read_page(), True
+        if actions and all(a["do"] in QUIET - {"draw", "wait"} for a in actions):
+            return [{"type": "text", "text": "Done."}], True
+        if not actions or all(a["do"] in QUIET for a in actions):
+            return self.look(shot, find), True
+        end, last = time.monotonic() + 0.7, actions[-1]["do"]
+        self.pause(0.08)
+        repainted = False
+        while self.scan_changes() == 0 and time.monotonic() < end:
+            repainted = differs(before, self.glimpse())
+            if repainted:
+                break
+            self.pause(0.06)
+        result = self.look(shot, find)
+        if repainted and not self.moved:
+            result[0]["text"] = result[0]["text"].replace("No visible change.", "The list is the same, but the picture changed.")
+        return result, self.moved or repainted or last not in ("click", "fill", "drag")
+
+    def read_page(self):
+        hwnd = self.here()
+        if self.locked():
+            return [{"type": "text", "text": "This is a password manager, so its contents are hidden."}]
+        lines = []
+        self.place(hwnd, True)
+        for words in names_in(hwnd, True) or []:
+            if words not in lines[-3:]:
+                lines.append(words)
+        if not lines:
+            lines = [e.value for e in self.scan().values() if e.kind in ("document", "edit") and e.value]
+        text = shield.clean("\n".join(lines))
+        self.shield.saw(self.place(hwnd), text)
+        more = f"\n{len(text) - LONGEST_READ} more characters not shown. Use find to search them." if len(text) > LONGEST_READ else ""
+        return [{"type": "text", "text": f"{self.headline()}\nText of the window:\n{text[:LONGEST_READ] or 'None that can be read. Ask for a shot.'}{more}"}]
+
+    def glimpse(self):
+        picture = self.portrait(self.here())
+        return picture and picture.resize((256, 144), Image.BOX)
+
+    def portrait(self, hwnd):
+        try:
+            left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+            wide, tall = right - left, bottom - top
+            if self.locked() or not 0 < wide * tall < 40_000_000:
+                return None
+            window = win32gui.GetWindowDC(hwnd)
+            source = win32ui.CreateDCFromHandle(window)
+            canvas, bitmap = source.CreateCompatibleDC(), win32ui.CreateBitmap()
+            try:
+                bitmap.CreateCompatibleBitmap(source, wide, tall)
+                canvas.SelectObject(bitmap)
+                user32.PrintWindow(hwnd, canvas.GetSafeHdc(), 2)
+                return Image.frombuffer("RGB", (wide, tall), bitmap.GetBitmapBits(True), "raw", "BGRX", 0, 1)
+            finally:
+                win32gui.DeleteObject(bitmap.GetHandle())
+                canvas.DeleteDC()
+                source.DeleteDC()
+                win32gui.ReleaseDC(hwnd, window)
+        except Exception:
+            return None
+
+    def quick(self, steps, sure=False):
+        self.sure = sure
+        try:
+            for step in steps:
+                self.check()
+                action = parse_step(step)
+                if action["do"] == "key" and len(steps) > 1:
+                    combo = normal_combo(action["text"])
+                    self.show("act", self.describe(action))
+                    self.jot(self.describe(action), "key")
+                    self.shield_key(combo, self.hwnd)
+                    self.weigh_key(combo, self.hwnd)
+                    self.press(parse_keys(combo))
+                else:
+                    self.perform(action)
+        except (Stopped, PermissionError):
+            raise Stopped("Stopped.")
+        except Exception as error:
+            return str(error)
+        finally:
+            self.sure = False
+        return ""
+
+    def scan_changes(self):
+        now = self.here()
+        if now != self.told_window:
+            return 1
+        return sum(self.told.get(key) != element[:4] for key, element in self.scan().items())
+
+    def do_open(self, action):
+        name = action["text"].strip().strip("\"'")
+        before = self.front()
+        page = re.match(r"((?:https?://|www\.)\S+)(?:\s+in\s+(.+))?$", name, re.I)
+        existing, command = set(windows()), None
+        if page:
+            url = page[1] if "://" in page[1] else "https://" + page[1]
+            self.refuse(self.shield.link(url))
+            browser = self.program(page[2]) if page[2] else None
+            if page[2] and not browser:
+                raise ValueError(f"No installed browser called {page[2]}")
+            exe = os.path.basename(browser).lower() if browser else self.default_browser()
+            command, target, name = [browser, url] if browser else None, url, ""
+        elif re.match(r"ms-settings:[\w-]*$", name, re.I):
+            exe, target, name = "", name, ""
+        else:
+            name = self.find_app(name)
+            self.refuse(self.shield.app(name))
+            exe, target = "", "shell:AppsFolder\\" + self.apps[name]
+        if command:
+            subprocess.Popen(command, close_fds=True)
+        else:
+            os.startfile(target, show_cmd=win32con.SW_SHOWNOACTIVATE if self.in_use() else win32con.SW_SHOWNORMAL)
+        start = time.monotonic()
+        shared, found = self.in_use(), 0
+        while time.monotonic() < start + 8:
+            self.pause(0.05)
+            now = self.front()
+            title = win32gui.GetWindowText(now)
+            quiet = self.used_at < start
+            if now and title and (now != before and (quiet or now not in existing) or (name and commands.short_name(name).lower() in title.lower()) or (exe and exe == exe_of(now))):
+                found = now
+                break
+            fresh = [w for w in windows() if w not in existing]
+            if shared or not quiet:
+                known = [w for w in windows() if (exe and exe_of(w) == exe) or (name and commands.short_name(name).lower() in win32gui.GetWindowText(w).lower())]
+                found = next(iter(fresh or (known if time.monotonic() > start + 1.2 else [])), 0)
+                if found:
+                    break
+            elif fresh and time.monotonic() > start + 1:
+                self.raise_window(fresh[0])
+            elif exe and time.monotonic() > start + 1:
+                running = next((w for w in windows() if exe_of(w) == exe), None)
+                if running:
+                    self.raise_window(running)
+        else:
+            raise RuntimeError(f"{name or 'The page'} did not come to the front")
+        self.hwnd = found
+        self.note.hwnd, self.opened[found] = found, exe_of(found)
+        if found not in existing:
+            self.note.fresh = True
+            self.note.sure(lambda: self.shut(found, existing))
+        elif page:
+            self.note.kind = "unsure"
+        self.glide_to(found)
+        self.pause(0.35)
+        if shared or self.used_at > start:
+            if self.front() == found != before and self.alive(before):
+                self.reach(before)
+        elif self.front() not in (before, 0):
+            self.hwnd = self.front()
+
+    def names_other_app(self, request):
+        said, title = f" {' '.join(re.findall(r'[a-z0-9]+', request.lower()))} ", win32gui.GetWindowText(self.hwnd).lower()
+        return any(len(a) > 3 and f" {a.lower()} " in said and a.lower() not in title for a in self.apps)
+
+    def find_app(self, name):
+        wanted = name.lower()
+        matches = sorted((a for a in self.apps if wanted in a.lower()), key=lambda a: (a.lower() != wanted, not a.lower().startswith(wanted), len(a)))
+        if not matches:
+            heard = commands.sounds_like(name, self.apps)
+            matches = [a for a in self.apps if commands.short_name(a) == heard]
+        if not matches:
+            named = [a.lower() for a in self.apps if useful_words(a) and useful_words(a) <= self.wanted]
+            close = named[:3] or difflib.get_close_matches(wanted, [a.lower() for a in self.apps], 3, 0.6)
+            raise ValueError(f"{name} isn't installed on this PC." + (f" Similar names: {', '.join(close)}." if close else ""))
+        return matches[0]
+
+    def program(self, name):
+        wanted = name.lower().strip()
+        for hwnd in windows():
+            path = path_of(hwnd)
+            if wanted.split()[0] in os.path.basename(path).lower():
+                return path
+        for root in (os.environ["APPDATA"], os.environ["PROGRAMDATA"]):
+            for link in Path(root, r"Microsoft\Windows\Start Menu\Programs").rglob("*.lnk"):
+                if wanted in link.stem.lower():
+                    path = Dispatch("WScript.Shell").CreateShortcut(str(link)).TargetPath
+                    if path.lower().endswith(".exe") and os.path.exists(path):
+                        return path
+        return ""
+
+    def default_browser(self):
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice") as key:
+            prog = winreg.QueryValueEx(key, "ProgId")[0]
+        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, prog + r"\shell\open\command") as key:
+            command = winreg.QueryValueEx(key, "")[0]
+        return os.path.basename(re.match(r'"([^"]+)"|(\S+)', command).group(0).strip('"')).lower()
+
+    def raise_window(self, hwnd):
+        if win32gui.IsIconic(hwnd):
+            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+        win32api.keybd_event(0x87, 0, 0, 0)
+        win32api.keybd_event(0x87, 0, 2, 0)
+        user32.SetForegroundWindow(hwnd)
+
+    def windows_named(self, name):
+        wanted, shown = name.lower().strip(), [w for w in windows() if win32gui.GetClassName(w) not in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd", "WorkerW")]
+        flat = re.sub(r"[^a-z0-9]", "", wanted)
+        return [w for w in shown if wanted in win32gui.GetWindowText(w).lower()] or [w for w in shown if flat and flat in re.sub(r"[^a-z0-9]", "", exe_of(w).removesuffix(".exe"))]
+
+    def do_move(self, action):
+        among, name = monitors.monitors(), action["text"].lower()
+        here = monitors.monitor_of(self.hwnd, among)
+        source = monitors.pick(action["from"], here, among) if action["from"] else None
+        if name == "this":
+            chosen = [self.guard()]
+        elif name == "all":
+            chosen = [w for w in windows() if not win32gui.IsIconic(w) and win32gui.GetClassName(w) not in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd", "WorkerW", "Progman")]
+        else:
+            chosen = self.windows_named(action["text"])
+        if source:
+            chosen = [w for w in chosen if monitors.monitor_of(w, among) == source]
+        if not chosen:
+            raise ValueError(f"No open window matches {action['text']}" + (f" on the {action['from']} monitor" if source else ""))
+        users, end = self.front(), None
+        spots = self.spots_of(chosen if name == "all" else chosen[:1])
+        self.note.sure(lambda: self.put_back(spots), loose=True)
+        for hwnd in chosen if name == "all" else chosen[:1]:
+            start = monitors.monitor_of(hwnd, among)
+            end = end or monitors.pick(action["to"], start, among)
+            if exe_of(hwnd) in VAULTS:
+                raise PermissionError("Password managers are off limits.")
+            if win32gui.IsIconic(hwnd):
+                win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
+            if start != end:
+                self.carry(hwnd, start, end)
+        if name != "all":
+            self.hwnd = chosen[0]
+            if not self.in_use():
+                self.raise_window(chosen[0])
+        self.pause(0.1)
+        if self.in_use() and self.front() != users and self.alive(users) and self.used_at < self.step_at:
+            self.reach(users)
+
+    def carry(self, hwnd, start, end):
+        first = win32gui.GetWindowRect(hwnd)
+        last = monitors.new_rect(first, start, end)
+        grip = lambda rect: ((rect[0] + rect[2]) // 2, rect[1] + 14)
+        self.pause(self.travel(grip(first)))
+        if win32gui.GetWindowPlacement(hwnd)[1] == win32con.SW_SHOWMAXIMIZED:
+            monitors.move_maximized(hwnd, start, end)
+            self.pause(self.travel(grip(end.work), True))
+            return
+        seconds, began, part = max(0.2, self.travel(grip(last), True)), time.monotonic(), 0
+        try:
+            while part < 1:
+                part = min(1, (time.monotonic() - began) / seconds)
+                left, top = along(first, last, part)
+                monitors.place(hwnd, (round(left), round(top), round(left) + first[2] - first[0], round(top) + first[3] - first[1]))
+                self.pause(0.012)
+        finally:
+            monitors.place(hwnd, last)
+
+    def do_focus(self, action):
+        match = next(iter(self.windows_named(action["text"])), None)
+        if not match:
+            raise ValueError(f"No open window matches {action['text']}")
+        if self.in_use() and self.front() != match:
+            self.hwnd = match
+            self.guard()
+            self.glide_to(match)
+            return
+        self.raise_window(match)
+        self.pause(0.15)
+        if self.front() != match:
+            raise RuntimeError("Windows would not bring that window to the front")
+        self.hwnd = match
+        self.glide_to(match)
+
+    def point(self, action):
+        if not self.view:
+            raise ValueError("Ask for a shot before using x,y.")
+        x, y = action["x"], action["y"]
+        if not (0 <= x < self.shot[0] and 0 <= y < self.shot[1]):
+            raise ValueError(f"{x},{y} is outside the {self.shot[0]}x{self.shot[1]} shot")
+        left, top, width, height = self.view
+        return int(left + (x + 0.5) * width / self.shot[0]), int(top + (y + 0.5) * height / self.shot[1])
+
+    def element(self, action):
+        if action["id"] not in self.elements:
+            self.elements = {self.number(key): element for key, element in self.scan().items()}
+        if action["id"] not in self.elements:
+            raise ValueError(f"Element {action['id']} is not on the screen now.")
+        return self.elements[action["id"]]
+
+    def target(self, action):
+        if action.get("id") is not None:
+            element = self.element(action)
+            self.guard()
+            left, top, right, bottom = element.rect
+            return ((left + right) // 2, (top + bottom) // 2), element.item, element.kind, element.name
+        spot = self.point(action)
+        if self.covered(spot) or page_of(self.hwnd):
+            around = [e for e in self.scan().values() if e.kind not in FLAT and inside((*spot, *spot), e.rect)]
+            best = min(around, key=lambda e: (e.rect[2] - e.rect[0]) * (e.rect[3] - e.rect[1]), default=None)
+            return (spot, best.item, best.kind, best.name) if best else (spot, None, "", "")
+        api = auto.uiautomation._AutomationClient.instance().IUIAutomation
+        try:
+            item = api.ElementFromPoint(wintypes.POINT(*spot))
+            for _ in range(3):
+                kind = KINDS.get(item.CurrentControlType)
+                if kind and kind not in FLAT:
+                    return spot, item, kind, item.CurrentName or ""
+                item = api.ControlViewWalker.GetParentElement(item)
+        except Exception:
+            pass
+        return spot, None, "", ""
+
+    def do_draw(self, action):
+        if action.get("id") is not None:
+            left, top, right, bottom = self.element(action).rect
+        else:
+            x, y = self.point(action)
+            left, top, right, bottom = x - 24, y - 24, x + 24, y + 24
+        middle = (left + right) // 2, (top + bottom) // 2
+        kind, shape = action["kind"], {"text": action["text"][:120]}
+        if kind == "circle":
+            shape |= {"kind": "circle", "a": middle, "b": middle, "size": min(max(right - left, bottom - top) // 2 + 10, 160)}
+        elif kind == "box":
+            shape |= {"kind": "box", "a": (left - 6, top - 6), "b": (right + 6, bottom + 6)}
+        elif kind == "arrow":
+            screen = win32api.GetMonitorInfo(win32api.MonitorFromPoint(middle, 2))["Monitor"]
+            side = -1 if middle[0] > (screen[0] + screen[2]) // 2 else 1
+            rise = -1 if middle[1] > (screen[1] + screen[3]) // 2 else 1
+            shape |= {"kind": "arrow", "a": (middle[0] + side * 130, middle[1] + rise * 110), "b": (middle[0] + side * 10, middle[1] + rise * 10)}
+        else:
+            shape |= {"kind": "text", "a": middle, "b": middle}
+        self.shapes.append(shape)
+
+    def covered(self, spot):
+        top = host_of(win32gui.GetAncestor(win32gui.WindowFromPoint(spot), 2))
+        if self.whole or not self.alive(self.hwnd) or top in (self.hwnd, *self.popups()) or win32gui.GetClassName(top) in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+            return False
+        return inside((*spot, *spot), win32gui.GetWindowRect(self.hwnd))
+
+    def beneath(self, spot):
+        hwnd = self.hwnd
+        while True:
+            child = win32gui.ChildWindowFromPointEx(hwnd, win32gui.ScreenToClient(hwnd, spot), 1 | 4)
+            if not child or child == hwnd:
+                return hwnd
+            hwnd = child
+
+    def window_at(self, spot):
+        if self.covered(spot):
+            self.guard()
+            return self.page_at(self.hwnd, spot) or self.beneath(spot), self.hwnd
+        hwnd = win32gui.WindowFromPoint(spot)
+        top = host_of(win32gui.GetAncestor(hwnd, 2))
+        if win32process.GetWindowThreadProcessId(top)[1] == os.getpid():
+            raise PermissionError("That is the agent's own window.")
+        if exe_of(top) in VAULTS:
+            raise PermissionError("Password managers are off limits.")
+        return self.page_at(top, spot) or hwnd, top
+
+    def page_at(self, top, spot):
+        page = page_of(top)
+        return page if page and inside((*spot, *spot), win32gui.GetWindowRect(page)) else 0
+
+    def do_click(self, action):
+        spot, item, kind, name = self.target(action)
+        hwnd, top = self.window_at(spot)
+        self.pause(self.travel(spot))
+        typed = self.typed.get(top, "")
+        self.refuse(self.shield.click(name, kind, risk_of_click(name, exe_of(top), kind, bool(typed))))
+        if re.fullmatch(r"(?:copy|cut)\b.{0,20}", name, re.I):
+            self.shield.copied = self.place(top), name
+        elif re.fullmatch(r"paste\b.{0,20}", name, re.I):
+            self.weigh_paste(top)
+        if self.note.inside is False and kind in ROWS | {"edit", "tab", "combobox"} and (action.get("button") or "left") == "left":
+            self.note.kind = "safe"
+        if risk_of_click(name, exe_of(top), kind, bool(typed)):
+            self.approve(f"Click \"{name[:80]}\" in {win32gui.GetWindowText(top)[:60]}", typed)
+            self.typed.pop(top, None)
+        self.show("press", spot)
+        painting = exe_of(top) == PAINT
+        if painting and kind in ("button", "item"):
+            self.tool = name
+        button, count = action.get("button") or "left", min(action.get("count") or 1, 3)
+        users, by_mouse = self.front(), is_page(hwnd) and kind == "edit" or kind == "row" and win32gui.GetClassName(hwnd).startswith("Chrome_")
+        if top == self.hwnd and users != top and kind == "edit" and not by_mouse and button == "left" and count == 1:
+            with self.borrow():
+                item.SetFocus() if item else self.post_click(hwnd, spot, button, count)
+                time.sleep(0.05)
+        elif painting and kind == "item" or by_mouse or not (button == "left" and item and self.use(item, kind, count)):
+            self.post_click(hwnd, spot, button, count)
+        elif kind == "checkbox" and count == 1:
+            self.note.sure(lambda: self.use(item, kind, 1))
+        self.pause(0.12)
+        self.hand_back(users)
+        self.follow()
+
+    def use(self, item, kind, count):
+        core = auto.uiautomation._AutomationClient.instance().UIAutomationCore
+        wanted = {"item": "SelectionItem", "tab": "SelectionItem", "radio": "SelectionItem", "treeitem": "SelectionItem", "row": "SelectionItem", "checkbox": "Toggle", "combobox": "ExpandCollapse"}.get(kind, "Invoke")
+        if count > 1:
+            wanted = "Invoke"
+        if kind in ("edit", "document") and count == 1:
+            if kind == "document":
+                return False
+            item.SetFocus()
+            return True
+        number, method = {"Invoke": (10000, "Invoke"), "SelectionItem": (10010, "Select"), "Toggle": (10015, "Toggle"), "ExpandCollapse": (10005, "Expand")}[wanted]
+        pattern = item.GetCurrentPattern(number)
+        if not pattern:
+            return False
+        getattr(pattern.QueryInterface(getattr(core, f"IUIAutomation{wanted}Pattern")), method)()
+        return True
+
+    def post(self, hwnd, message, wparam, spot):
+        x, y = win32gui.ScreenToClient(hwnd, spot)
+        win32gui.PostMessage(hwnd, message, wparam, (y & 0xFFFF) << 16 | (x & 0xFFFF))
+
+    def post_click(self, hwnd, spot, button, count):
+        self.check()
+        down, up, held = BUTTONS[button]
+        self.post(hwnd, 0x200, 0, spot)
+        for number in range(count):
+            self.post(hwnd, down + (2 if number == 1 else 0), held, spot)
+            self.post(hwnd, up, 0, spot)
+
+    def do_echo(self, action):
+        if action.get("id") is not None or "x" in action:
+            self.do_click(action)
+        owner = self.guard()
+        if self.front() != owner and not self.in_use():
+            self.raise_window(owner)
+        left, top, right, bottom = win32gui.GetWindowRect(owner)
+        screen = monitors.info_of(owner)["Monitor"]
+        left, top, right, bottom = max(left, screen[0]), max(top, screen[1]), min(right, screen[2]), min(bottom, screen[3])
+        box = {"left": left, "top": top, "width": right - left, "height": bottom - top}
+        began, rounds, board, last = time.monotonic(), 0, None, None
+        with mss.MSS() as grabber:
+            def grab(part=(0, 0, box["width"], box["height"])):
+                wide, tall = part[2] - part[0], part[3] - part[1]
+                return np.frombuffer(grabber.grab({"left": left + part[0], "top": top + part[1], "width": wide, "height": tall}).bgra, np.uint8).reshape(tall, wide, 4)
+
+            while time.monotonic() - began < 1800 and rounds < (action["count"] or 1000):
+                board, order = self.watch_tiles(grab, board, last)
+                if not order:
+                    break
+                self.show("act", f"Repeating {len(order)}")
+                for number in order:
+                    x, y, size = board.tiles[number]
+                    spot = left + x + size // 2, top + y + size // 2
+                    hwnd, top_one = self.window_at(spot)
+                    if top_one != owner:
+                        raise RuntimeError("Another window is in front of the game")
+                    self.show("cursor", (spot, 0.05, True))
+                    self.pointer = spot
+                    self.post_click(hwnd, spot, "left", 1)
+                    self.pause(0.14)
+                rounds, last = rounds + 1, order[-1]
+                self.show("act", "Watching the pattern")
+        if not rounds:
+            raise RuntimeError("No tiles lit up")
+
+    def watch_tiles(self, grab, board, last):
+        order, on, dark = [], set(), 0
+        began = changed = looked = time.monotonic()
+        while (now := time.monotonic()) - began < 180:
+            self.check()
+            if not board or not order and now - looked > 2:
+                found, looked = reflex.Board(grab()), now
+                if board and not found.tiles or now - began > 6:
+                    break
+                if not found.tiles:
+                    self.pause(0.02)
+                    continue
+                board, on = found, set()
+            was, on = on, board.lit(grab(board.area()))
+            if last is not None and last not in on and now - began > 0.3:
+                last = None
+            order += sorted(on - was - {last})
+            if on - {last}:
+                changed, dark = now, 0
+            else:
+                dark += 1
+            if order and dark > 8 and now - changed > 0.7:
+                board.follow(grab())
+                break
+            time.sleep(0.002)
+        return board, order
+
+    def do_chase(self, action):
+        first, _, _, name = self.target(action)
+        if self.covered(first):
+            self.raise_window(self.hwnd)
+            self.pause(0.2)
+        owner = self.window_at(first)[1]
+        self.refuse(self.shield.click(name, "button", risk_of_click(name, exe_of(owner))))
+        if risk_of_click(name, exe_of(owner)):
+            self.approve(f"Click \"{name[:80]}\" again and again in {win32gui.GetWindowText(owner)[:60]}")
+        left, top, right, bottom = win32gui.GetWindowRect(owner)
+        screen = monitors.info_of(owner)["Monitor"]
+        left, top, right, bottom = max(left, screen[0]), max(top, screen[1]), min(right, screen[2]), min(bottom, screen[3])
+        box = {"left": left, "top": top, "width": right - left, "height": bottom - top}
+        began = seen = time.monotonic()
+        hits, stuck, clicked, clicked_at = 0, 0, None, 0.0
+        with mss.MSS() as grabber:
+            grab = lambda: np.frombuffer(grabber.grab(box).bgra, np.uint8).reshape(box["height"], box["width"], 4)
+            color, size = reflex.learn(grab(), (first[0] - left, first[1] - top))
+            while hits < (action["count"] or 1000):
+                self.check()
+                now = time.monotonic()
+                if now - seen > 2.5 or now - began > 90 or (clicked and win32gui.GetForegroundWindow() != owner and self.covered(clicked)):
+                    break
+                spots = [(x + left, y + top) for x, y in reflex.find(grab(), color, size)]
+                fresh = [s for s in spots if not clicked or now - clicked_at > 0.3 or math.dist(s, clicked) > max(size) / 3]
+                if not fresh:
+                    time.sleep(0.001)
+                    continue
+                spot = min(fresh, key=lambda s: math.dist(s, clicked or first))
+                hwnd, top_one = self.window_at(spot)
+                stuck = stuck + 1 if clicked and math.dist(spot, clicked) < 4 else 0
+                if stuck == 5:
+                    raise RuntimeError("The target stays there when I click it")
+                if top_one != owner:
+                    break
+                self.post_click(hwnd, spot, "left", 1)
+                self.pointer = spot
+                self.show("cursor", (spot, 0.04, True))
+                hits, clicked, clicked_at, seen = hits + 1, spot, time.monotonic(), time.monotonic()
+        if not hits:
+            raise RuntimeError("No target like that is showing")
+
+    def do_picture(self, action):
+        hwnd = self.guard()
+        if exe_of(hwnd) != PAINT:
+            with pictures.lent(pictures.render(action["text"])):
+                self.press([17, 86])
+                self.pause(0.4)
+            return
+        size = next((found for e in self.scan().values() if e.kind == "text" and (found := re.fullmatch(r"\D*(\d+)\D+(\d+)\D*px\D*", e.name))), None)
+        picture = pictures.render(action["text"], (min(int(size[1]), 4000), min(int(size[2]), 4000)) if size else pictures.SIZE)
+        left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+        self.pause(self.travel(((left + right) // 2, (top + bottom) // 2)))
+        with pictures.lent(picture):
+            pictures.tell(hwnd, pictures.SELECT_ALL)
+            pictures.tell(hwnd, pictures.PASTE)
+        self.note.sure(lambda: self.press_in(hwnd, "ctrl+z"))
+        self.take_pencil()
+        self.pause(0.1)
+
+    def take_pencil(self):
+        pencil = next((e for e in self.scan().values() if e.name == "Pencil"), None)
+        if pencil:
+            users = self.front()
+            self.use(pencil.item, "button", 1)
+            self.tool = "Pencil"
+            self.pause(0.1)
+            self.hand_back(users)
+
+    def do_drag(self, action):
+        if exe_of(self.hwnd) == PAINT and not self.tool and not any(e.name in PAINT_TOOLS and e.state for e in self.scan().values()):
+            self.take_pencil()
+        start = self.target(action)[0]
+        end = self.target({key[3:]: value for key, value in action.items() if key.startswith("to_")})[0]
+        hwnd, source = self.window_at(start)
+        landing = self.window_at(end)[1]
+        self.refuse(self.shield.dragging(source, landing, self.outside(landing)))
+        self.pause(self.travel(start))
+        self.post(hwnd, 0x200, 0, start)
+        self.post(hwnd, 0x201, 1, start)
+        spot = start
+        try:
+            seconds, began, part = max(0.18, self.travel(end, True)), time.monotonic(), 0
+            while part < 1:
+                self.pause(0.012)
+                part = min(1, (time.monotonic() - began) / seconds)
+                spot = tuple(round(v) for v in along(start, end, part))
+                self.post(hwnd, 0x200, 1, spot)
+        finally:
+            self.post(hwnd, 0x202, 0, spot)
+        if exe_of(self.hwnd) == PAINT:
+            painted = self.hwnd
+            self.note.sure(lambda: self.press_in(painted, "ctrl+z"))
+        self.follow()
+
+    def do_scroll(self, action):
+        if action.get("id") is not None or action.get("x") is not None:
+            spot = self.target(action)[0]
+        else:
+            left, top, right, bottom = win32gui.GetWindowRect(self.guard())
+            spot = (left + right) // 2, (top + bottom) // 2
+        hwnd, _ = self.window_at(spot)
+        self.pause(self.travel(spot))
+        delta = int(max(-30, min(30, action["amount"])) * -120)
+        win32gui.PostMessage(hwnd, 0x20A, (delta & 0xFFFF) << 16, (spot[1] & 0xFFFF) << 16 | (spot[0] & 0xFFFF))
+        self.pause(0.1)
+
+    def do_fill(self, action):
+        _, _, _, field = self.target(action)
+        self.weigh_text(action["text"], self.guard(), field or None)
+        if self.set_value(action):
+            return
+        self.do_click({key: value for key, value in action.items() if key in ("id", "x", "y")})
+        self.guard()
+        self.press([17, 65])
+        self.typed.pop(self.hwnd, None)
+        self.do_type(action) if action["text"] else self.press([8])
+
+    def do_type(self, action):
+        text = action["text"].replace("\r\n", "\n")
+        hwnd = self.guard()
+        self.weigh_text(text, hwnd)
+        exe, sends = exe_of(hwnd), risk_of_keys("enter", exe_of(hwnd), win32gui.GetWindowText(hwnd))
+        softly = sends and exe not in TERMINALS
+        if sends and "\n" in (text if not softly else text[-1:]):
+            self.approve(f"{'Type and run' if exe in TERMINALS else 'Type and send'} in {win32gui.GetWindowText(hwnd)[:60]}", (self.typed.pop(hwnd, "") + text).strip())
+        else:
+            self.typed[hwnd] = self.typed.get(hwnd, "") + text
+        events, lines = [], text.split("\n")
+        for line_number, line in enumerate(lines):
+            if line_number:
+                enter = [key_event(13, 0, 0), key_event(13, 0, 2)]
+                last = line_number == len(lines) - 1 and not line
+                events += [[key_event(16, 0, 0), *enter, key_event(16, 0, 2)] if softly and not last else enter]
+            events += [[key_event(0, unit, 4), key_event(0, unit, 6)] for unit in memoryview(line.encode("utf-16-le")).cast("H")]
+        box, before = None, ""
+        for start in range(0, len(events), 400):
+            with self.borrow():
+                if not start and (box := self.text_box()):
+                    before = box.Value
+                focused = auto.GetFocusedControl()
+                if focused and focused.GetPropertyValue(30019):
+                    raise PermissionError("That is a password box. Ask the user to type it.")
+                if focused and not start:
+                    self.go_to_box(focused)
+                part, sent = events[start:start + 400], 0
+                for upto in self.frames(len(part)):
+                    self.check()
+                    if self.front() != hwnd:
+                        raise RuntimeError("Another window came to the front, so I stopped typing")
+                    send([event for pair in part[sent:upto] for event in pair])
+                    sent, self.sent_at = upto, time.monotonic()
+                    time.sleep(FRAME)
+                time.sleep(0.04)
+        if box and self.note.kind == "unsure":
+            try:
+                after = box.Value
+            except Exception:
+                return
+            self.note.sure(lambda: self.refill(box, before, after, text))
+
+    def words_shown(self):
+        client = auto.uiautomation._AutomationClient.instance()
+        api, core = client.IUIAutomation, client.UIAutomationCore
+        request = api.CreateCacheRequest()
+        for prop in (30001, 30005):
+            request.AddProperty(prop)
+        left, top, right, bottom = win32gui.GetWindowRect(self.hwnd)
+        shown = api.CreateAndCondition(api.CreatePropertyCondition(30003, 50020), api.CreatePropertyCondition(30022, False))
+        items = api.ElementFromHandle(self.hwnd).FindAllBuildCache(core.TreeScope_Descendants, shown, request)
+        bits = []
+        for index in range(min(items.Length, 5000)):
+            item = items.GetElement(index)
+            box, text = item.CachedBoundingRectangle, item.CachedName or ""
+            if text and box.right > box.left and box.left < right and box.right > left and box.top < bottom and box.bottom > top:
+                bits.append(alongside.Bit(text, (box.left, box.top, box.right, box.bottom)))
+        return alongside.blocks(bits)
+
+    def do_typealong(self, action):
+        owner = self.guard()
+        self.refuse("You didn't ask for a command to be run" if exe_of(owner) in TERMINALS else "")
+        left = alongside.start_of(self.words_shown(), action["text"])
+        if not left:
+            raise ValueError("Those words aren't on the page as text")
+        typed, began = [], time.monotonic()
+        while left and time.monotonic() - began < 600:
+            some = left[:6]
+            self.send_letters((" " if typed else "") + " ".join(some), owner)
+            typed += some
+            self.show("act", f"Typing along, {len(typed)} words")
+            waited = time.monotonic()
+            left = alongside.rest_of(self.words_shown(), typed)
+            while not left and time.monotonic() - waited < 1.2:
+                self.pause(0.08)
+                left = alongside.rest_of(self.words_shown(), typed)
+        self.typed.pop(owner, None)
+
+    def send_letters(self, text, owner):
+        with self.borrow():
+            focused = auto.GetFocusedControl()
+            if focused and focused.GetPropertyValue(30019):
+                raise PermissionError("That is a password box. Ask the user to type it.")
+            if focused:
+                self.go_to_box(focused)
+            for unit in memoryview(text.encode("utf-16-le")).cast("H"):
+                self.check()
+                if self.front() != owner:
+                    raise RuntimeError("Another window came to the front, so I stopped typing")
+                send([key_event(0, unit, 4), key_event(0, unit, 6)])
+                self.sent_at = time.monotonic()
+                time.sleep(0.004)
+            time.sleep(0.03)
+
+    def set_value(self, action):
+        users = self.front()
+        if users == self.here() or action.get("id") is None:
+            return False
+        spot, item, kind, name = self.target(action)
+        if not item or kind != "edit":
+            return False
+        if item.CurrentIsPassword:
+            raise PermissionError("That is a password box. Ask the user to type it.")
+        self.pause(self.travel(spot))
+        self.show("press", spot)
+        try:
+            core = auto.uiautomation._AutomationClient.instance().UIAutomationCore
+            field = item.GetCurrentPattern(10002).QueryInterface(core.IUIAutomationValuePattern)
+            before = field.CurrentValue
+            for upto in self.frames(len(action["text"]), holding=False):
+                field.SetValue(action["text"][:upto])
+                self.pause(FRAME)
+            self.pause(0.05)
+            worked = field.CurrentValue == action["text"]
+            if worked:
+                self.note.sure(lambda: self.refill(auto.ValuePattern(pattern=field), before, action["text"], ""))
+                self.typed[self.hwnd] = action["text"]
+        except (Stopped, PermissionError):
+            raise
+        except Exception:
+            worked = False
+        self.hand_back(users)
+        return worked
+
+    def do_key(self, action):
+        hwnd = self.guard()
+        if exe_of(hwnd) == PAINT and normal_combo(action["text"]) in ("ctrl+a", "ctrl+v"):
+            self.tool = ""
+        combo = normal_combo(action["text"])
+        codes = parse_keys(combo)
+        self.shield_key(combo, hwnd)
+        self.weigh_key(combo, hwnd)
+        if risk_of_keys(combo, exe_of(hwnd), win32gui.GetWindowText(hwnd)):
+            sending = combo.split("+")[-1] == "enter"
+            detail = self.written() if sending else ""
+            unseen = ". I can't read what is in the box" if sending and not detail else ""
+            self.approve(f"Press {combo.title()} in {win32gui.GetWindowText(hwnd)[:60]}{unseen}", detail)
+            if sending:
+                self.typed.pop(hwnd, None)
+        self.press(codes)
+        self.pause(0.12)
+        self.follow()
+
+    def shield_key(self, combo, hwnd):
+        if self.sure:
+            return
+        parts = combo.split("+")
+        if combo in ("ctrl+c", "ctrl+x", "ctrl+insert"):
+            self.shield.copied = self.place(hwnd, True), combo
+        elif combo in ("ctrl+v", "ctrl+shift+v", "shift+insert"):
+            self.weigh_paste(hwnd)
+        elif len(parts[-1]) == 1 and set(parts[:-1]) <= {"shift"} or combo == "space":
+            letter = " " if combo == "space" else parts[-1]
+            self.weigh_text(letter, hwnd)
+            self.typed[hwnd] = self.typed.get(hwnd, "") + letter
+        elif parts[-1] == "enter":
+            exe = exe_of(hwnd)
+            if exe in TERMINALS:
+                self.refuse(self.shield.command(self.typed.pop(hwnd, "")))
+            elif exe in BROWSERS and shield.ADDRESS_BAR.search(self.field_name(hwnd)):
+                box = self.text_box()
+                self.refuse(self.shield.address(box.Value if box else self.typed.get(hwnd, "")))
+                self.typed.pop(hwnd, None)
+            if risk_of_keys(combo, exe, win32gui.GetWindowText(hwnd)):
+                self.refuse(self.shield.sending())
+
+    def weigh_key(self, combo, hwnd):
+        note, exe = self.note, exe_of(hwnd)
+        note.inside = exe in UNDOABLE_KEYS
+        if combo in HARMLESS_KEYS:
+            note.kind = "safe"
+        elif combo in SNAPS:
+            spots = self.spots_of([hwnd])
+            note.sure(lambda: self.put_back(spots))
+        elif combo in OPPOSITE:
+            note.sure(lambda: self.press_in(hwnd, OPPOSITE[combo]))
+        elif combo == "ctrl+w" and exe in BROWSERS:
+            note.sure(lambda: self.press_in(hwnd, "ctrl+shift+t"))
+        elif combo == "ctrl+s":
+            note.kind = "final"
+
+    def press(self, codes):
+        self.check()
+        if 27 in codes:
+            self.own_esc = time.monotonic()
+        extra = {code: 1 if code in EXTENDED else 0 for code in codes}
+        events = [key_event(code, 0, extra[code]) for code in codes] + [key_event(code, 0, 2 | extra[code]) for code in reversed(codes)]
+        if 91 in codes or all(code >= 173 for code in codes):
+            self.sent_at = time.monotonic()
+            send(events)
+            return
+        with self.borrow():
+            send(events)
+            time.sleep(0.05)
+
+    def agent_threads(self):
+        window = next((w for w in windows() if exe_of(w).startswith("t3")), 0)
+        names = names_in(window) or [] if window else []
+        busy = list(dict.fromkeys(m[1] for name in names if (m := re.fullmatch(r"(.+), Working, [^,]+", name))))
+        showing = next((m[1] for name in names if (m := re.fullmatch(r"Message (.+)", name)) and m[1] in busy), "")
+        return window, busy, showing
+
+    def do_at(self, action):
+        self.refuse(self.shield.later(action["alert"]["text"]) if action["alert"].get("kind") == "do" else "")
+        with history.kept(self.note, self.alerts, "items"):
+            self.alerts.add(action["alert"])
+
+    def do_when(self, action):
+        self.refuse(self.shield.later(action["text"]) if action["action"] == "do" else "")
+        hwnd, target = self.here(), action["target"]
+        if action["kind"] != "still" and re.fullmatch(r"\d+", target):
+            target = self.element({"id": int(target)}).name
+        names = names_in(hwnd) or []
+        if action["kind"] == "gone" and target.lower() not in (n.lower() for n in names):
+            close = [n for n in names if target.lower() in n.lower()]
+            if not close:
+                raise ValueError(f"{target} isn't showing now, so there is nothing to wait for")
+            target = min(close, key=len)
+        thread = re.fullmatch(r"(.+), Working, [^,]+", target) if exe_of(hwnd).startswith("t3") else None
+        kind, target = ("thread", thread[1]) if thread else (action["kind"], target)
+        watch = alerts.Watch(hwnd, kind, target, action["action"], action["text"], win32gui.GetWindowText(hwnd)[:40])
+        self.watch(watch)
+        self.note.sure(lambda: self.unwatch(watch), loose=True)
+
+    def do_remember(self, action):
+        self.refuse(self.shield.keep(action["text"]))
+        with history.kept(self.note, self.memory, "facts"):
+            self.memory.keep(action["text"])
+
+    def do_forget(self, action):
+        self.refuse(self.shield.drop())
+        with history.kept(self.note, self.memory, "facts"):
+            gone = self.memory.drop(action["text"])
+        if not gone:
+            raise ValueError("Nothing remembered matches that")
+
+    def written(self):
+        typed = self.typed.get(self.hwnd, "")
+        boxes = [e for e in self.scan().values() if e.kind == "edit" and e.value]
+        box = next((e for e in boxes if "focused" in e.state), None)
+        shown = box.value if box else ""
+        flat = " ".join(typed.split())
+        if flat and (not shown or " ".join(shown.split())[:1900] in flat or flat in " ".join(shown.split()) and len(shown) < len(flat) * 1.1):
+            return typed
+        return shown or typed
+
+    def do_wait(self, action):
+        self.pause(min(action["amount"], 5))
+
+    def look(self, shot="", find="", note=""):
+        self.check()
+        self.here()
+        lines = [note] if note else []
+        lines += self.read_elements(find)
+        content = []
+        if shot:
+            data = self.screenshot("" if shot == "window" else shot)
+            content.append({"type": "image", "data": data, "mimeType": "image/jpeg"})
+            lines.append(f"Shot is {self.shot[0]}x{self.shot[1]}, {'the active window' if shot == 'window' else 'the whole ' + shot}.")
+        return [{"type": "text", "text": "\n".join(lines)}] + content
+
+    def glance(self):
+        self.check()
+        self.here()
+        self.told, self.told_window, self.told_others, self.elements = {}, self.hwnd, self.others(), {}
+        return [{"type": "text", "text": f"{self.headline()}\nOther windows: {'; '.join(self.told_others) or 'none'}\nContents not listed, because the request seems to be about something else."}]
+
+    def headline(self):
+        return f"Window: {win32gui.GetWindowText(self.hwnd)[:80]} ({exe_of(self.hwnd)}){self.where(self.hwnd)}"
+
+    def where(self, hwnd):
+        spot = monitors.label(monitors.monitor_of(hwnd))
+        return f" [{spot} monitor]" if spot else ""
+
+    def others(self):
+        among = monitors.monitors()
+        side = {w: monitors.monitor_of(w, among).side for w in windows()} if len(among) > 1 else {}
+        return [win32gui.GetWindowText(w)[:40] + (f" [{side[w]}]" if side.get(w) else "") for w in windows() if w != self.hwnd and win32gui.GetClassName(w) not in ("Shell_TrayWnd", "WorkerW")][:10]
+
+    def locked(self):
+        return exe_of(self.hwnd) in VAULTS
+
+    def popups(self):
+        pid, found = win32process.GetWindowThreadProcessId(self.hwnd)[1], []
+        for hwnd in visible_windows():
+            if hwnd == self.hwnd or win32process.GetWindowThreadProcessId(hwnd)[1] != pid:
+                continue
+            left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+            if (win32gui.GetWindow(hwnd, 4) == self.hwnd or win32gui.GetClassName(hwnd) == "#32768") and right - left > 8 and bottom - top > 8:
+                found.append(hwnd)
+        return found
+
+    def scan(self):
+        client = auto.uiautomation._AutomationClient.instance()
+        api, core = client.IUIAutomation, client.UIAutomationCore
+        request = api.CreateCacheRequest()
+        for prop in (30000, 30001, 30003, 30005, 30008, 30019, 30045, 30079, 30086, 30096):
+            request.AddProperty(prop)
+        found, seen, hwnd = {}, set(), self.here()
+        bars = [w for w in (win32gui.FindWindow("Shell_TrayWnd", None), win32gui.FindWindow("Shell_SecondaryTrayWnd", None)) if w and w != hwnd] if self.wants_taskbar else []
+        for source in [page_of(hwnd) or hwnd, *self.popups(), *bars]:
+            try:
+                items = api.ElementFromHandle(source).FindAllBuildCache(core.TreeScope_Descendants, api.CreatePropertyCondition(30022, False), request)
+                edge = win32gui.GetWindowRect(source)
+            except Exception:
+                continue
+            for index in range(min(items.Length, 3000)):
+                item = items.GetElement(index)
+                kind = KINDS.get(item.CachedControlType)
+                box = item.CachedBoundingRectangle
+                rect = box.left, box.top, box.right, box.bottom
+                name = " ".join(shield.clean(item.CachedName).split())[:300]
+                if not kind or rect[2] - rect[0] < 3 or rect[3] - rect[1] < 3 or not inside(rect, edge) or (not name and kind not in ("edit", "document", "combobox")):
+                    continue
+                if (kind, name, rect) in seen:
+                    continue
+                seen.add((kind, name, rect))
+                value = "" if item.CachedIsPassword else " ".join(shield.clean(item.GetCachedPropertyValue(30045)).split())[:2000]
+                state = ""
+                if kind == "checkbox" or item.GetCachedPropertyValue(30086) == 1:
+                    state = {0: " (off)", 1: " (on)"}.get(item.GetCachedPropertyValue(30086), "")
+                elif kind == "button" and (item.GetCachedPropertyValue(30096) or 0) & 8:
+                    state = " (on)"
+                elif kind in ("item", "tab", "radio", "treeitem", "row") and item.GetCachedPropertyValue(30079) is True:
+                    state = " (selected)"
+                if kind in ("edit", "document") and item.GetCachedPropertyValue(30008) is True:
+                    state = " (focused)"
+                made = item.GetCachedPropertyValue(30000)
+                key = (source, tuple(made)) if isinstance(made, (tuple, list)) and made else (source, kind, name, rect)
+                found[key] = Element(kind, name, value, state, rect, item)
+        return without_echoes(found)
+
+    @property
+    def wants_taskbar(self):
+        return bool(self.wanted & {"taskbar", "tray", "bottom", "icon", "corner", "clock", "wifi", "volume", "battery", "start", "bluetooth", "notifications"})
+
+    def number(self, key):
+        return self.numbers.setdefault(key, len(self.numbers) + 1)
+
+    def read_elements(self, find=""):
+        self.elements = {}
+        others, lines = self.others(), [self.headline()]
+        if self.locked():
+            self.forget()
+            return lines + ["This is a password manager, so its contents are hidden."]
+        found = self.scan()
+        self.saw(found.values())
+        before, same = self.told, self.told_window == self.hwnd and bool(self.told)
+        pairs, fresh = [], []
+        for key, element in found.items():
+            old = before.get(key)
+            number = self.number(key)
+            self.elements[number] = element
+            pairs.append((number, element))
+            if old != element[:4]:
+                fresh.append((number, element))
+        gone = [self.numbers[key] for key in before if key not in found] if same else []
+        self.moved = not same or bool(fresh or gone)
+        self.told, self.told_window = {key: element[:4] for key, element in found.items()}, self.hwnd
+        if others != self.told_others:
+            lines.append("Other windows: " + ("; ".join(others) or "none"))
+            self.told_others = others
+        lines += self.report(pairs, fresh, gone, same)
+        if find:
+            words = useful_words(find) or {find.lower().strip()}
+            scores = [len(words & useful_words(f"{e.name} {e.value}")) or any(w in f"{e.name} {e.value}".lower() for w in words) * 0.5 for _, e in pairs]
+            best = max(scores, default=0)
+            hits = beside(pairs, [i for i, score in enumerate(scores) if score and score >= best][:FOUND])
+            lines += ["Found:", *listing(hits, 300)] if hits else [f"Nothing matches {find}."]
+        return lines
+
+    def report(self, pairs, fresh, gone, same):
+        lines = []
+        if not pairs:
+            return lines + ["No readable elements here. Ask for a shot."]
+        if same and len(fresh) <= max(8, len(pairs) * 0.6):
+            if not fresh and not gone:
+                return lines + ["No visible change."]
+            lines += ["Changed:", *listing(fresh[:CHANGES])] if fresh else []
+            if len(fresh) > CHANGES:
+                lines.append(f"{len(fresh) - CHANGES} more changes. Use find to search them.")
+            if gone:
+                lines.append("Gone: " + ranges(gone))
+            return lines
+        chosen = self.choose(pairs)
+        lines += listing(chosen, group=True)
+        if len(chosen) < len(pairs):
+            lines.append(f"{len(pairs) - len(chosen)} more not listed. Use find to search them.")
+        return lines
+
+    def choose(self, pairs):
+        if len(pairs) <= LISTED:
+            return pairs
+
+        def worth(pair):
+            element = pair[1]
+            hits = len(self.wanted & useful_words(element.name))
+            return hits * 4 + {"edit": 5, "text": 0, "image": 0}.get(element.kind, 2)
+
+        scores = [worth(pair) for pair in pairs]
+        named = [i for i, pair in enumerate(pairs) if self.wanted & useful_words(pair[1].name)]
+        top = max((scores[i] for i in named), default=0)
+        near = {number for number, _ in beside(pairs, [i for i in named if scores[i] == top][:10])}
+        order = sorted(range(len(pairs)), key=lambda i: (pairs[i][0] not in near, -scores[i]))
+        return [pairs[i] for i in sorted(order[:LISTED])]
+
+    def area(self, whole):
+        left, top, right, bottom = monitors.info_of(self.hwnd)["Monitor"]
+        if whole == "all":
+            rects = [m.rect for m in monitors.monitors()]
+            return min(r[0] for r in rects), min(r[1] for r in rects), max(r[2] for r in rects), max(r[3] for r in rects)
+        if whole and whole != "screen" and len(monitors.monitors()) > 1:
+            return monitors.pick(whole, monitors.monitor_of(self.hwnd)).rect
+        if whole:
+            return left, top, right, bottom
+        boxes = [win32gui.GetWindowRect(w) for w in [self.hwnd, *self.popups()]]
+        box = max(left, min(b[0] for b in boxes)), max(top, min(b[1] for b in boxes)), min(right, max(b[2] for b in boxes)), min(bottom, max(b[3] for b in boxes))
+        return box if box[2] - box[0] > 40 and box[3] - box[1] > 40 else (left, top, right, bottom)
+
+    def screenshot(self, whole=""):
+        self.shield.pictures = True
+        self.whole = whole
+        picture = None if whole or self.front() == self.hwnd else self.portrait(self.hwnd)
+        if picture:
+            return self.pack(picture, (*win32gui.GetWindowRect(self.hwnd)[:2], *picture.size))
+        left, top, right, bottom = self.area(whole)
+        hidden = threading.Event()
+        self.show("hide", hidden)
+        try:
+            hidden.wait(0.3)
+            ctypes.windll.dwmapi.DwmFlush()
+            ctypes.windll.dwmapi.DwmFlush()
+            with mss.MSS() as grabber:
+                raw = grabber.grab({"left": left, "top": top, "width": right - left, "height": bottom - top})
+        finally:
+            self.show("unhide", None)
+        image = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
+        brush = ImageDraw.Draw(image)
+        for hwnd in windows():
+            if exe_of(hwnd) in VAULTS and not win32gui.IsIconic(hwnd):
+                x1, y1, x2, y2 = win32gui.GetWindowRect(hwnd)
+                brush.rectangle((x1 - left, y1 - top, x2 - left, y2 - top), fill="black")
+        return self.pack(image, (left, top, right - left, bottom - top))
+
+    def pack(self, image, view):
+        scale = min(1, SHOT[0] / image.width, SHOT[1] / image.height)
+        self.view, self.shot = view, (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+        out = io.BytesIO()
+        (image if scale == 1 else image.resize(self.shot, Image.LANCZOS)).save(out, "JPEG", quality=75)
+        return base64.b64encode(out.getvalue()).decode()

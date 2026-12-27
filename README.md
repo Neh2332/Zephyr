@@ -1,0 +1,289 @@
+<p align="center">
+  <img src="assets/hero.png" alt="Zephyr: talk to your PC and a second pointer does the work" width="100%">
+</p>
+
+<p align="center">
+  <b>A voice agent for Windows with its own mouse pointer.</b><br>
+  Speech is understood on your PC. Claude Haiku 5.5 does the thinking, with your own API key.
+</p>
+
+<p align="center">
+  <a href="#get-started">Get started</a> ·
+  <a href="#what-you-can-say">What you can say</a> ·
+  <a href="#calls">Calls</a> ·
+  <a href="#masterminding">Masterminding</a> ·
+  <a href="#privacy-and-safety">Privacy</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#limits">Limits</a>
+</p>
+
+---
+
+> [!WARNING]
+> Zephyr is experimental. It controls your mouse and keyboard and can make mistakes, such as clicking the wrong thing or changing a file. Watch it work, keep backups, and press **Esc** twice to stop it. It comes with no warranty, and you use it at your own risk.
+
+Tap **Right Ctrl** and talk. An orange pointer opens apps, clicks and types while you keep using your own mouse and keyboard.
+
+- **Finishes the job.** Ask it to fill in a long form and it keeps going to the last field.
+- **Hears you properly.** Two speech models listen together, and Claude uses the context to fix a misheard word.
+- **Knows when you mean it.** It tells a request from talk with other people, on your PC and without tokens. Start with "Zephyr" when you want to be sure.
+- **Stays out of the way.** While you talk you see a small sound wave, never your words. The box opens when Zephyr is working or has something to say.
+- **Takes corrections.** Say "no, the other one" while it works and it changes course.
+- **Can take things back.** Say "undo what you just did", or use the History page.
+- **Guards against tricks.** Pages can hide orders for an AI. A guard on your PC checks every step against what you asked and blocks many of these tricks, but not all. See [the guard](#the-guard).
+- **Asks before it matters.** Sending, deleting and buying wait for your yes, spoken or clicked.
+- **Uses few tokens.** Many everyday requests never reach Claude.
+
+## Get started
+
+You need Windows 10 or 11, [Git](https://git-scm.com/), a [Claude API key](https://platform.claude.com/) and [uv](https://docs.astral.sh/uv/). A graphics card with about 2 GB of free memory is best for the more accurate speech setting.
+
+```powershell
+git clone https://github.com/Neh2332/Zephyr
+cd Zephyr
+uv sync
+.venv\Scripts\python.exe update.py
+```
+
+This builds Zephyr, installs it with a Start menu shortcut and opens it. The first start downloads the speech models, about 2.4 GB. Then Settings opens so you can paste your API key.
+
+Anthropic bills your key for what Zephyr uses. Set a spending limit in the Claude Console first.
+
+| Control | What it does |
+| --- | --- |
+| **Right Ctrl**, or the mic | Turns listening on or off |
+| **Ctrl + Shift + Space** | Opens the bar so you can type |
+| **Esc** twice, or say "stop" | Stops the current task |
+| The X on the bar | Sends it down into its icon by the clock. Click the icon to bring it back. It also comes out by itself for answers, questions and reminders |
+| Drag the bar | Moves it anywhere, on any monitor. Double-click to put it back |
+| Right-click the tray icon | Opens the menu |
+
+## What you can say
+
+| | Try |
+| --- | --- |
+| **Apps and windows** | "Open Notepad" · "Move Spotify to my left monitor" |
+| **Whole tasks** | "Fill in the rest of this form" · "Star every email from Sam" |
+| **Coding agents** | "Open my coding app and ask it to fix the login bug" · "Tell me when the agent is done" (watching agents works with T3 Code) |
+| **Reminders** | "Remind me at 4 to call Sam" · "Set a 10 minute timer" · "Remind me every weekday at 9 to stretch" |
+| **Memory** | "Remember that my work browser is Firefox" · "Forget my work browser" |
+| **Your ways** | "From now on, open links in Firefox" · "I prefer dark mode" · "What have you learned about me?" |
+| **Corrections** | "No, the other one" · "I meant Notepad" |
+| **Undo** | "Undo what you just did" · "What did you just do?" · "Show me your history" |
+| **Drawing** | "Draw me a 3D chessboard in Paint" |
+| **Reaction games** | "Do the aim trainer" · "Do the sequence memory test" |
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/asking.png" alt="Zephyr showing a prompt and asking before it presses Enter"></td>
+    <td width="50%"><img src="assets/reminder.png" alt="A reminder with Done and 10 more minutes buttons"></td>
+  </tr>
+  <tr>
+    <td align="center">You see what will be sent first</td>
+    <td align="center">Reminders show up in the bar</td>
+  </tr>
+</table>
+
+## Calls
+
+Say "start call mode" or press the phone button. Zephyr writes down both sides of the call. When it ends, press **Read notes**, or say "show me my call notes", to read the summary, to-dos and everything that was said.
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/call.png" alt="Call mode with separate levels for you and them"></td>
+    <td width="50%"><img src="assets/notes.png" alt="The bar saying the notes are ready, with a Read notes button"></td>
+  </tr>
+</table>
+
+<p align="center"><img src="assets/call-notes.png" alt="Call notes open in Zephyr" width="80%"></p>
+
+Earlier calls are under Settings, Calls. Click one to open it.
+
+Only your microphone can give commands. What other people say is written down and never acted on. During a call, start with "Zephyr" to ask for something.
+
+Tell the people on the call that you're taking notes. Some places require their consent.
+
+## Masterminding
+
+Masterminding is two or more people thinking out loud and building on each other's ideas, with Zephyr in the room learning how you think. Press the brain button or say "let's mastermind".
+
+<p align="center"><img src="assets/masterminding.png" alt="Zephyr answering a question during a masterminding session" width="70%"></p>
+
+- **It listens first.** It speaks up on its own only to say a decision back, point out a clash or ask one question when you're stuck. Replies show in the bar.
+- **It keeps a board.** What you decided, what you're still considering, what Zephyr suggested and what's still open stay apart. Its ideas stay suggestions until you say yes. Press **Board** to see it.
+- **It's a partner.** Say "Zephyr, what do you think?" for an honest opinion, or type in the bar.
+- **It hands the work over.** Press **Copy brief** after a session, or say "make the brief". It writes down everything you want in full detail, adds the whole conversation, and copies it so you can paste it into a stronger AI.
+- **It remembers.** Earlier sessions and what it learned about your taste carry over. You can read and remove both under Settings, Masterminding.
+
+People in the room and people on a call are both heard. Only your microphone or keyboard can ask for something to be done on the PC, and only when you say "Zephyr". Everyone should know that you're using it.
+
+## Zephyr-Mem
+
+Zephyr-Mem learns how you like things done while you use Zephyr. There is nothing to set up.
+
+| It notices | So next time |
+| --- | --- |
+| Rules and likes you say, such as "from now on, open links in Firefox" | It follows them |
+| Corrections, such as "no, I meant Outlook" | It gets that request right the first time |
+| The steps that finished a task, and what you undid | It takes the short way and skips what you didn't want |
+| Which apps you use, for how long and on which monitor | "Open my browser" opens yours |
+
+- **It costs no extra Claude requests.** Plain code on your PC writes and picks the notes.
+- **It stays small.** Your rules and the notes that match your request are sent, about 100 tokens at most per request, and each one once per conversation. It keeps 150 notes. Notes you stop using are dropped first.
+- **You're in charge.** See, remove or switch it off under Settings, Memory. "Forget the Firefox rule" works too.
+
+## Settings
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/settings-voice.png" alt="Voice settings"></td>
+    <td width="50%"><img src="assets/settings-memory.png" alt="Memory settings"></td>
+  </tr>
+</table>
+
+## Privacy and safety
+
+| Stays on your PC | Goes to Claude |
+| --- | --- |
+| All sound. It is turned into text and never saved | The text of what you asked |
+| Talk it skipped, kept only until Zephyr closes, and how your voice sounds as nine numbers, never the sound |  |
+| Settings, reminders, history, and call transcripts | A list of on-screen controls, and a picture when one is needed |
+| Which apps you use and for how long. Window titles and what you type in them are never noted | Saved facts and Zephyr-Mem notes that match your request, and how you want it to behave |
+| | A masterminding session's text as you talk, with notes from earlier sessions and what it learned about how you think |
+| | A call's text, once, for the summary, and its recent lines if you ask for something during it |
+
+- Usage statistics and crash reports, which Claude's engine normally sends to outside logging services, are turned off.
+- It uses only the API key you paste. The key is kept in Windows Credential Manager and only goes to Anthropic. Keys in your environment are ignored.
+- It won't save passwords, codes or card numbers to memory, and hides requests that mention them in the history.
+- The history keeps the last 30 days, up to 200 tasks. You can clear it at any time.
+- Everything it keeps is in `%LOCALAPPDATA%\Zephyr`. That folder and the program are locked to your Windows account.
+
+### The guard
+
+A web page, email or document can hide text that tries to give an AI orders. Claude is told to ignore it, but Zephyr doesn't rely on that. Plain code checks every step just before it runs, using what you said and never what a page said.
+
+| It blocks | Unless |
+| --- | --- |
+| Links, searches and forms that carry your information, even scrambled, to a site you didn't choose | You asked for it to go there |
+| Typing, pasting or dragging something from one window into another | You asked for that |
+| Sending, pressing risky buttons or typing into a page when you only asked it to read | |
+| Commands you didn't ask for, and any command that hides what it does or connects somewhere new | You said the exact command |
+| Opening downloaded programs, or turning off Windows protection | You asked for it |
+| New memories and tasks for later that came from a page | |
+| Private keys, card numbers and folders that hold sign-ins | You said it yourself |
+
+When a page talks to the AI, the guard gets stricter for that task. After three blocks the task stops. You see a short note, never an extra question, and it uses no tokens. If it blocks something you wanted, ask for it in your own words.
+
+No guard catches everything. A broad request such as "do whatever this email says" hands the email more say, and a video playing out loud can be heard as you.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Microphone] --> B[Speech to text<br>on your PC]
+    B --> C{Simple request?}
+    C -->|Yes| E[Orange pointer<br>and keyboard]
+    C -->|No| D[Claude Haiku 5.5]
+    D --> E
+    E -->|What changed| D
+```
+
+Claude is called only after you stop talking. Each step runs as soon as Claude has written it, and Claude then sees only what changed on screen.
+
+<details>
+<summary><b>Project layout</b></summary>
+
+```text
+zephyr/               the app
+  app.py              ties everything together
+  voice.py            microphone, end of speech, speech to text
+  brain.py            Claude, its one tool and which key pays
+  commands.py         requests that run without Claude
+  intent.py           tells requests from talk with other people
+  tone.py             notes how a voice sounds, as numbers
+  shield.py           the guard: decides if a step is safe to run
+  pc.py               reads the screen, clicks, types, checks risky actions
+  alongside.py        reads the words a typing test shows
+  sharing.py          lets you keep typing while Zephyr types
+  monitors.py         moves windows between monitors
+  reflex.py           clicks targets as they appear
+  pictures.py         draws pictures into Paint
+  alerts.py           reminders, timers and watching for changes
+  calls.py            call mode
+  mastermind.py       masterminding: the board, the partner and its notes
+  memory.py           saved facts
+  mem.py              Zephyr-Mem: how you like things done
+  history.py          what Zephyr did and how to take it back
+  store.py            settings and usage on disk
+  bar.py              the bar
+  settings_window.py  settings
+  ui.py glass.py motion.py flight.py   look, blur and animation
+tests/                unit tests
+tools/bench.py        18 tasks on a simulated PC with the real model
+tools/teach_intent.py  teaches intent.py from public recordings and phrases.py
+update.py             builds, installs and updates the app
+```
+
+</details>
+
+<details>
+<summary><b>Develop</b></summary>
+
+| Command | What it does |
+| --- | --- |
+| `uv run pytest` | Runs the tests |
+| `.venv\Scripts\python.exe update.py` | Tests, updates and restarts the installed app. If the new version doesn't start, the old one comes back |
+| `uv run --with scikit-learn python tools\teach_intent.py <folder>` | Downloads the public data into the folder, teaches `intent.py` again and prints how well it does. Never uses Claude |
+| `.venv\Scripts\python.exe tools\bench.py 2` | Runs the simulated tasks twice and prints times and tokens. Uses your API key |
+
+The installed app looks for a new release every half hour without using Claude. When there is one, press **Update** in settings or the tray menu, or say "update yourself". It works in its own copy of the code, so it never touches this folder.
+
+`Start Zephyr.bat` runs it without installing. `Update Zephyr.bat` does the same as `update.py`.
+
+</details>
+
+## Limits
+
+- Zephyr is new and has only been tested on one PC so far.
+- While listening is on, Zephyr skips about 6 in 10 things said to other people before they reach Claude. Claude checks the rest, which uses tokens. A request is skipped about 1 time in 100. Say it again, start with "Zephyr", or press **That was for me** under Settings, History.
+- Sent messages and saved files can't be taken back. After a restart, undo needs Claude to work out the steps.
+- Risky actions are recognized by name, so an icon with no label can get past the check.
+- Some apps and most games ignore its clicks. Windows running as administrator are out of reach.
+- Windows has one keyboard focus. When Zephyr has to type, it waits for a gap and holds your keys for a moment.
+- Password manager apps are blacked out in screenshots. Browser extension popups are not.
+- While listening is on, it plays a tone too low to hear so wireless headsets stay awake.
+
+## Security
+
+Found a hole? Please report it privately. See [SECURITY.md](SECURITY.md).
+
+## Contributing
+
+Bug reports and changes are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
+
+## Credits
+
+Speech is understood by these models. Zephyr downloads them from [Hugging Face](https://huggingface.co/handy-computer) on first start, and each keeps its own license:
+
+| Model | By | License |
+| --- | --- | --- |
+| [Parakeet Unified EN 0.6B](https://huggingface.co/nvidia/parakeet-unified-en-0.6b) | NVIDIA | [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/) |
+| [Cohere Transcribe 2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) | Cohere Labs | Apache 2.0 |
+| [Smart Turn v3](https://huggingface.co/pipecat-ai/smart-turn-v3) | Pipecat | BSD 2-Clause |
+| [Silero VAD](https://github.com/snakers4/silero-vad) | Silero | MIT |
+
+The [Inter](https://github.com/rsms/inter) font is under the [SIL Open Font License](zephyr/fonts/LICENSE.txt).
+
+Zephyr learned to tell requests from talk using parts of these collections, turned into word weights:
+
+- [AMI Meeting Corpus](https://groups.inf.ed.ac.uk/ami/corpus/) and [ICSI Meeting Corpus](https://groups.inf.ed.ac.uk/ami/icsi/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- [MASSIVE](https://github.com/alexa/massive) by Amazon, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- [CLINC150](https://github.com/clinc/oos-eval), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
+
+The [Switchboard Dialog Act Corpus](https://github.com/cgpotts/swda) is used only to test it.
+
+## License
+
+[MIT](LICENSE).
+
+Zephyr is an independent project. It is not made, endorsed or supported by Anthropic. Claude is a trademark of Anthropic. Other product names belong to their owners.
