@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Starts sooner after you stop talking. Simple commands such as "open Notepad" and "scroll down" no longer wait for the full pause, and the pointer moves faster
+- Works out where to type when you don't say. Zephyr knows which app each open window belongs to, goes back to the one it last typed in, and puts the cursor in the message box
 - Draws exact circles, ovals and lines by hand on any canvas, and finds its way through a maze from the picture
 - Presses one button or key as many times as you ask, and stops when something else takes its place
 - Works out sudokus, word searches, sliding tiles, noughts and crosses and exact text rules on your PC instead of guessing

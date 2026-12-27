@@ -187,12 +187,12 @@ def spoken(parts, silence=0.8, forever=False):
 
 def test_listening_ends_after_silence_and_starts_writing_early():
     text, used, heard = spoken([(0.9, 30), (0.0, 100)])
-    assert text == "text" and used == 55 and heard == [38]
+    assert text == "text" and used == 55 and heard == [37]
 
 
 def test_a_short_pause_does_not_end_listening():
     _, used, heard = spoken([(0.9, 30), (0.0, 15), (0.9, 30), (0.0, 100)])
-    assert used == 100 and heard == [38, 83]
+    assert used == 100 and heard == [37, 82]
 
 
 def test_silence_returns_nothing():
@@ -251,7 +251,7 @@ def test_every_module_loads():
 
 def test_listening_mode_waits_through_long_silence():
     text, used, heard = spoken([(0.0, 3000), (0.9, 30), (0.0, 100)], forever=True)
-    assert text == "text" and used == 3055 and heard == [19 + 39]
+    assert text == "text" and used == 3055 and heard == [19 + 38]
 
 
 @pytest.fixture
@@ -729,6 +729,11 @@ def test_an_unfinished_sentence_gets_more_time():
     voice.judge = ThreadPoolExecutor(1)
     said = lambda value: type("Done", (), {"done": lambda self: True, "result": lambda self: value})()
     assert voice.enough((said("Open Notepad."), said("Open Notepad."), said(True)), 0.5, 0.8)
+    voice.simple = lambda text: commands.simple(text, {"Notepad": ""})
+    assert voice.enough((said("Open Notepad."), None, said(True)), 0.2, 0.8)
+    assert not voice.enough((said("Open Notepad."), None, said(False)), 0.5, 0.8)
+    assert not voice.enough((said("Type this in"), None, said(True)), 0.3, 0.8)
+    assert voice.read_if_needed(said("Open Notepad."), None) == ""
     assert not voice.enough((said("Open Notepad and type"), None, said(False)), 1.0, 0.8)
     assert not voice.enough((said("Open Notepad and"), None, said(True)), 1.0, 0.8)
     assert voice.enough((said("Open Notepad and"), None, said(True)), 1.5, 0.8)
@@ -1629,3 +1634,9 @@ def test_claude_never_reports_to_outside_services(monkeypatch, tmp_path):
     from brain import Brain, QUIET
     made = Brain(type("Pc", (), {})(), lambda *_: None, None, tmp_path)
     assert len(QUIET) == 4 and QUIET.items() <= made.options().env.items()
+
+
+def test_only_harmless_commands_start_at_the_first_pause():
+    apps = {"Notepad": ""}
+    assert all(commands.simple(said, apps) for said in ("Open Notepad.", "Scroll down.", "Mute."))
+    assert not any(commands.simple(said, apps) for said in ("Open Notepad and", "Move this to the left", "Search for cats", "Type this in", "Close this window", "Send it"))

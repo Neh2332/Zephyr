@@ -348,6 +348,11 @@ def early(text, apps):
     return found[1] if safe else None
 
 
+def simple(text, apps):
+    steps = early(text, apps)
+    return bool(steps) and not any(step.startswith("move ") for step in steps)
+
+
 def chain(parts, apps):
     steps, replies = [], []
     for place, part in enumerate(parts):

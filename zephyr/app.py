@@ -52,7 +52,7 @@ CALLS = {"settings": "ZephyrSettings", "quit": "ZephyrQuit"}
 STARTED = "ZephyrStarted"
 MIC_TROUBLE = "The microphone didn't work. Pick another one in settings, or check Windows Settings, Privacy, Microphone"
 ONCE, SPACE, WM_HOTKEY = 0x4000, 0x20, 0x0312
-SPEEDS = {"Deliberate": 2.0, "Balanced": 1.0, "Fast": 0.55}
+SPEEDS = {"Deliberate": 2.0, "Balanced": 1.0, "Fast": 0.35}
 
 
 class Signals(QObject):
@@ -205,6 +205,7 @@ class Agent:
             self.voice.talking = self.on_talking
             self.voice.partly = self.on_partly
             self.voice.urgent = lambda text: self.busy() and not self.call and commands.stopping(text) is not None
+            self.voice.simple = lambda text: self.settings["instant"] and self.settings["language"] == "English" and not (self.busy() or self.call or self.question.is_set()) and commands.simple(commands.fix_names(text, self.pc.apps), self.pc.apps)
             self.apply(self.settings)
             apps.join(20)
             self.app_names = [name for name in commands.names_to_hear(self.pc.apps) if not name.startswith("Open ")]

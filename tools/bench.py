@@ -328,6 +328,9 @@ class Fake(pc.PC):
     def read_page(self):
         return [{"type": "text", "text": "\n".join(w[1] for w in self.world.widgets() if w[0] == "text")}]
 
+    def goes_to(self, request):
+        return ""
+
     def agent_threads(self):
         return 0, [], ""
 

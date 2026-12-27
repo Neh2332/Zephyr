@@ -27,7 +27,7 @@ TOO_SLOW, GRACE = 1.2, 0.45
 SOONER, LATER = 0.6, 1.8
 HANGING = re.compile(r"\b(?:and|then|to|the|a|an|my|your|of|at|with|from|into|or|but|because|if|when|called|named|saying|says|it's|i|can|could|also|um|uh)\W*$", re.I)
 AWAKE_TONE, AWAKE_LEVEL = 20, 0.001
-RATE, NO_SPEECH, LONGEST, HEAD_START, LEAD_IN = 16000, 6, 60, 0.25, 20
+RATE, NO_SPEECH, LONGEST, HEAD_START, LEAD_IN = 16000, 6, 60, 0.2, 20
 SURE = 4
 PARTLY, PARTLY_UNTIL, HURRIED = 0.4, 20, 0.35
 FILLER = re.compile(r"(?:^|(?<=\s))(?:u+m+|u+h+|u+h+m+|e+r+m*|h+m+)[,.]*(?:\s+|$)", re.I)
@@ -133,7 +133,7 @@ def kept_awake(microphone):
 
 class Voice:
     language, sharp, partly = "en", None, None
-    urgent = staticmethod(lambda _: False)
+    urgent = simple = staticmethod(lambda _: False)
 
     talking = staticmethod(lambda _: None)
     partly, behind = None, False
@@ -185,6 +185,10 @@ class Voice:
         except transcribe_cpp.TranscribeError:
             return ""
 
+    def read_if_needed(self, quick, audio):
+        text = quick.result()
+        return "" if self.urgent(text) or self.simple(text) else self.read_closely(audio)
+
     def finished_talking(self, audio):
         try:
             return self.turn.run(audio[-RATE * 8:]).ended if self.turn else None
@@ -194,9 +198,10 @@ class Voice:
     def start_reading(self, audio):
         if self.foreign:
             return self.thinker.submit(self.read_closely, audio), None, self.judge.submit(self.finished_talking, audio) if self.turn else None
+        quick = self.writer.submit(self.transcribe, audio)
         return (
-            self.writer.submit(self.transcribe, audio),
-            self.thinker.submit(self.read_closely, audio) if self.sharp else None,
+            quick,
+            self.thinker.submit(self.read_if_needed, quick, audio) if self.sharp else None,
             self.judge.submit(self.finished_talking, audio) if self.turn else None,
         )
 
@@ -215,13 +220,15 @@ class Voice:
             return quiet >= longest
         if turn.result() is None:
             return quiet >= longest
+        if turn.result() and self.simple(quick.result()):
+            return True
         if not turn.result() or HANGING.search(quick.result()):
             return quiet >= longest * LATER
         return quiet >= longest * SOONER and (not sharp or sharp.done()) or quiet >= longest
 
     def settle(self, reading):
         quick, sharp, _ = reading
-        if self.urgent(quick.result()):
+        if self.urgent(quick.result()) or self.simple(quick.result()):
             self.other = ""
             return quick.result()
         if sharp:

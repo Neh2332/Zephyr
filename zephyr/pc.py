@@ -54,6 +54,7 @@ FRAME = 0.012
 KNOWN_AS = {"msedge": "Microsoft Edge", "code": "Visual Studio Code", "olk": "Outlook", "winword": "Word", "powerpnt": "PowerPoint", "windowsterminal": "Terminal"}
 VAULTS = {"1password.exe", "bitwarden.exe", "keepass.exe", "keepassxc.exe", "dashlane.exe", "protonpass.exe", "proton pass.exe", "nordpass.exe", "enpass.exe", "lastpass.exe"}
 SENDS_ON_ENTER = {"slack.exe", "discord.exe", "teams.exe", "ms-teams.exe", "whatsapp.exe", "whatsapp.root.exe", "telegram.exe", "signal.exe", "messenger.exe", "outlook.exe", "olk.exe", "claude.exe", "chatgpt.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "openconsole.exe", "conhost.exe", "tabby.exe", "wezterm-gui.exe", "mintty.exe", "code.exe", "cursor.exe", "windsurf.exe"}
+TYPING = re.compile(r"\b(?:type|write|paste|dictate)\b|\bput (?:this|that|it) in\b", re.I)
 CHAT_TITLES = re.compile(r"slack|discord|gmail|outlook|whatsapp|messenger|telegram|teams|instagram|linkedin|reddit|chatgpt|claude|checkout|payment|compose|inbox", re.I)
 RISKY = re.compile(r"\b(delete|remove|erase|wipe|format|uninstall|discard|don.?t save|overwrite|replace|empty|reset|send|reply|post|publish|submit|share|tweet|buy|pay|purchase|order|checkout|subscribe|donate|transfer|confirm|accept|agree|authorize|allow|sign out|log out|shut ?down|restart|merge|push|commit|deploy|approve|run|execute|always allow)\b", re.I)
 UNDOABLE = {"mspaint.exe", "paintdotnet.exe", "photoshop.exe", "notepad.exe", "notepad++.exe", "wordpad.exe", "krita.exe", "figma.exe"} | {f"gimp-{n}.exe" for n in ("2.10", "3.0", "3")}
@@ -599,12 +600,20 @@ class PC:
         if not hwnd or (win32api.GetTickCount() - win32api.GetLastInputInfo()) & 0xFFFFFFFF > 60000 or exe_of(hwnd) in VAULTS:
             return None
         stem = exe_of(hwnd).removesuffix(".exe")
+        return (self.app_of(hwnd) or stem, monitors.monitor_of(hwnd).side) if stem else None
+
+    def app_of(self, hwnd):
+        stem = commands.short_name(exe_of(hwnd).removesuffix(".exe"))
         if not stem:
-            return None
+            return ""
         flat = lambda name: re.sub(r"[^a-z0-9]", "", name.lower())
         known = [commands.short_name(name) for name in self.apps if flat(commands.short_name(name)) == flat(stem)] or [commands.short_name(name) for name in self.apps if len(flat(stem)) > 3 and flat(commands.short_name(name)).endswith(flat(stem))]
-        side = monitors.monitor_of(hwnd).side
-        return min(known, key=len) if known else KNOWN_AS.get(stem, stem), side
+        return min(known, key=len) if known else KNOWN_AS.get(stem, "")
+
+    def called(self, hwnd):
+        title = win32gui.GetWindowText(hwnd)
+        app = "" if exe_of(hwnd) in BROWSERS else self.app_of(hwnd)
+        return (title if app.lower() in title.lower() else f"{app}: {title}")[:40]
 
     def here(self):
         now = self.front()
@@ -1147,7 +1156,7 @@ class PC:
     def windows_named(self, name):
         wanted, shown = name.lower().strip(), [w for w in windows() if win32gui.GetClassName(w) not in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd", "WorkerW")]
         flat = re.sub(r"[^a-z0-9]", "", wanted)
-        return [w for w in shown if wanted in win32gui.GetWindowText(w).lower()] or [w for w in shown if flat and flat in re.sub(r"[^a-z0-9]", "", exe_of(w).removesuffix(".exe"))]
+        return [w for w in shown if wanted in win32gui.GetWindowText(w).lower()] or [w for w in shown if flat and flat in re.sub(r"[^a-z0-9]", "", exe_of(w).removesuffix(".exe"))] or [w for w in shown if wanted in self.called(w).lower()]
 
     def do_move(self, action):
         among, name = monitors.monitors(), action["text"].lower()
@@ -1211,9 +1220,7 @@ class PC:
             self.guard()
             self.glide_to(match)
             return
-        self.raise_window(match)
-        self.pause(0.15)
-        if self.front() != match:
+        if not self.reach(match):
             raise RuntimeError("Windows would not bring that window to the front")
         self.hwnd = match
         self.glide_to(match)
@@ -2085,6 +2092,20 @@ class PC:
         self.typed.pop(self.hwnd, None)
         self.do_type(action) if action["text"] else self.press([8])
 
+    def find_box(self, hwnd):
+        if not self.chats(hwnd):
+            return
+        try:
+            focused = auto.GetFocusedControl()
+            if focused and focused.ControlType == 50004:
+                return
+            boxes = [e for e in self.scan(hwnd).values() if e.kind == "edit" and not SEARCHES.search(e.name)]
+            if len(boxes) == 1:
+                boxes[0].item.SetFocus()
+                self.await_focus(boxes[0].item)
+        except comtypes.COMError:
+            return
+
     def do_type(self, action):
         text = action["text"].replace("\r\n", "\n")
         hwnd = self.guard()
@@ -2108,6 +2129,8 @@ class PC:
         box, before = None, ""
         for start in range(0, len(events), 400):
             with self.borrow():
+                if not start:
+                    self.find_box(hwnd)
                 if not start and (box := self.text_box()):
                     before = box.Value
                 focused = auto.GetFocusedControl()
@@ -2503,6 +2526,19 @@ class PC:
         self.told, self.told_window, self.told_others, self.elements = {}, self.hwnd, self.others(), {}
         return [{"type": "text", "text": f"{self.headline()}\nOther windows: {'; '.join(self.told_others) or 'none'}\nContents not listed, because the request seems to be about something else."}]
 
+    def chats(self, hwnd):
+        exe = exe_of(hwnd)
+        return exe in SENDS_ON_ENTER - TERMINALS - EDITORS or exe.startswith("t3")
+
+    def goes_to(self, request):
+        if not TYPING.search(request) or any(e.kind == "edit" and not SEARCHES.search(e.name) or e.kind == "document" and exe_of(self.hwnd) not in BROWSERS for e in self.elements.values()):
+            return ""
+        open_now, (last, _, at) = [w for w in windows() if w != self.hwnd], self.wrote
+        if last in open_now and time.monotonic() - at < 1800 and exe_of(last) not in TERMINALS:
+            return self.app_of(last) or self.called(last)
+        chats = [w for w in open_now if self.chats(w)]
+        return self.app_of(chats[0]) or self.called(chats[0]) if len(chats) == 1 else ""
+
     def headline(self):
         return f"Window: {win32gui.GetWindowText(self.hwnd)[:80]} ({exe_of(self.hwnd)}){self.where(self.hwnd)}"
 
@@ -2513,7 +2549,7 @@ class PC:
     def others(self):
         among = monitors.monitors()
         side = {w: monitors.monitor_of(w, among).side for w in windows()} if len(among) > 1 else {}
-        return [win32gui.GetWindowText(w)[:40] + (f" [{side[w]}]" if side.get(w) else "") for w in windows() if w != self.hwnd and win32gui.GetClassName(w) not in ("Shell_TrayWnd", "WorkerW")][:10]
+        return [self.called(w) + (f" [{side[w]}]" if side.get(w) else "") for w in windows() if w != self.hwnd and win32gui.GetClassName(w) not in ("Shell_TrayWnd", "WorkerW")][:10]
 
     def locked(self):
         return exe_of(self.hwnd) in VAULTS
