@@ -1,8 +1,43 @@
 import logging
+import threading
+import time
 from types import SimpleNamespace
 
 import commands
 import history
+
+
+class Preview:
+    def __init__(self, pc):
+        self.pc = pc
+        self.stopped = threading.Event()
+        self.changes, self.words, self.plan = (), "", None
+
+    def observe(self):
+        deadline = time.monotonic() + 60
+        previous = ""
+        while not self.stopped.is_set() and time.monotonic() < deadline:
+            try:
+                state = self.pc.observe()
+                if not state:
+                    self.changes = ()
+                elif not self.changes or state != self.changes[-1]:
+                    self.changes = (*self.changes[-2:], state)
+                words = self.words
+                if words and words != previous and not self.stopped.is_set():
+                    previous = words
+                    self.plan = self.pc.predict(words)
+            except Exception:
+                self.plan = None
+                logging.debug("Screen preview unavailable", exc_info=True)
+            self.stopped.wait(0.35)
+
+    def finish(self, text):
+        self.stopped.set()
+        plan = self.plan
+        if plan and (plan.words != text.casefold().strip(" .") or time.monotonic() - plan.at > 5):
+            plan = None
+        return self.changes, plan
 
 
 class Flow:

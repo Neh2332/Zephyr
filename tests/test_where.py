@@ -1,9 +1,11 @@
 import time
+from types import SimpleNamespace
 
 import pytest
 
 import brain
 import pc
+from flow import Preview
 from pc import PC, Element
 
 OPEN = {1: ("chrome.exe", "Reports - Helium"), 2: ("t3 code (nightly).exe", "Garden / watering plan"), 3: ("notepad.exe", "notes - Notepad"), 4: ("windowsterminal.exe", "PowerShell")}
@@ -30,6 +32,93 @@ def test_open_windows_are_listed_with_the_app_they_belong_to(hands):
     assert hands.windows_named("T3 Code: Garden / watering plan") == hands.windows_named("T3 Code") == hands.windows_named("watering plan") == [2]
     hands.hwnd = 2
     assert hands.others()[0] == "Reports - Helium"
+
+
+def test_context_follows_pointer_and_selection_without_copying_drafts(hands):
+    hands.speech_start = time.monotonic(), 1, OPEN[1][1], (20, 10)
+    pairs = [(1, box("Page", "document")), (2, box("Send", "button")), (3, box("Message @Dana", state=" (focused)")._replace(value="private draft", rect=(80, 30, 100, 60))), (4, box("Reports", "tab", " (selected)"))]
+    scene = hands.scene(pairs, "Browser")
+    assert "pointer at speech start: 2 Send" in scene and "focused: edit Message @Dana" in scene and "selected: tab Reports" in scene
+    assert "private draft" not in hands.last_scene[1]
+    hands.alive = lambda _: True
+    hands.begin(again=True)
+    assert "Reports" in hands.previous_scene
+    hands.last_scene = time.monotonic() - 120, "old screen"
+    hands.begin(again=True)
+    assert not hands.previous_scene
+    hands.kit.careful = True
+    assert not hands.scene(pairs, "Browser") and not hands.last_scene
+
+
+def test_speech_pointer_is_not_reused_after_a_tab_change(hands):
+    hands.speech_start = time.monotonic(), 1, "Other page", (20, 10)
+    scene = hands.scene([(1, box("Delete", "button"))], "Browser")
+    assert "Other page" in scene and "Delete" not in scene
+
+
+def test_live_context_is_bounded_and_preparation_does_not_act(hands):
+    preview = Preview(hands)
+    preview.words = "Open Notepad"
+    states = iter(["first", "second", "second", "third", "fourth"])
+    hands.observe = lambda: next(states)
+    calls = []
+    preview.stopped.wait = lambda _: calls.append(True) or (len(calls) == 5 and preview.stopped.set())
+    preview.observe()
+    changes, plan = preview.finish("Open Notepad.")
+    assert changes == ("second", "third", "fourth")
+    assert plan.app == "Notepad" and not hands.journal
+    assert preview.finish("Open Calculator")[1] is None
+    plan.at -= 7
+    assert preview.finish("Open Notepad")[1] is None
+    assert hands.predict("send it") is None and hands.predict("delete my photos") is None
+    assert hands.predict("Open Notepad and then scroll down").found[1] == ["open Notepad", "scroll 6"]
+
+
+def test_prediction_prioritizes_matching_tab_but_rechecks_location(hands, monkeypatch):
+    hands.open[7] = ("firefox.exe", "video")
+    tab = SimpleNamespace(CurrentName="Video - YouTube", GetCurrentPropertyValue=lambda _: True)
+    hands.browser_tabs = lambda h, _: [tab] if h == 7 else []
+    plan = hands.predict("go to YouTube")
+    assert plan.tab == 7 and not hands.journal
+    hands.plan = plan
+    checked = []
+    hands.pause = lambda _: None
+    monkeypatch.setattr(pc.win32gui, "IsIconic", lambda _: False)
+    hands.scan = lambda h: checked.append(h) or {1: box("Page", "document")._replace(value="https://example.org/")}
+    assert not hands.reuse_tab("https://youtube.com", "") and checked == [7]
+
+
+@pytest.mark.parametrize("name,host", [("Music - YouTube", "www.youtube.com"), ("Inbox - Gmail", "mail.google.com"), ("Instagram", "www.instagram.com")])
+def test_open_uses_an_existing_tab_and_checks_the_site(hands, monkeypatch, name, host):
+    tab = SimpleNamespace(CurrentName=name, GetCurrentPropertyValue=lambda _: False)
+    hands.browser_tabs = lambda *_: [tab]
+    hands.front = lambda: 1
+    hands.default_browser = lambda: "chrome.exe"
+    hands.pause = hands.glide_to = lambda _: None
+    hands.scan = lambda _: {1: box("Page", "document")._replace(value=f"https://{host}/watch?v=123")}
+    selected = []
+    hands.use = lambda t, kind, n: selected.append(t) or True
+    monkeypatch.setattr(pc.win32gui, "IsIconic", lambda _: False)
+    monkeypatch.setattr(pc.os, "startfile", lambda *_args, **_kwargs: pytest.fail("duplicate tab"))
+    hands.do_open({"text": "https://" + host.removeprefix("www.")})
+    assert selected == [tab] and hands.hwnd == 1
+
+
+def test_reuse_respects_browser_new_tab_deep_link_and_wrong_host(hands, monkeypatch):
+    taken = []
+    tab = SimpleNamespace(CurrentName="YouTube", GetCurrentPropertyValue=lambda _: False)
+    current = SimpleNamespace(CurrentName="Reports", GetCurrentPropertyValue=lambda _: True)
+    hands.browser_tabs = lambda *_: [current, tab]
+    hands.use = lambda item, *_: taken.append(item) or True
+    hands.pause = lambda _: None
+    hands.scan = lambda _: {1: box("Page", "document")._replace(value="https://youtube.com.example.org/")}
+    monkeypatch.setattr(pc.win32gui, "IsIconic", lambda _: False)
+    assert not hands.reuse_tab("https://youtube.com/results?search_query=x", "")
+    assert not hands.reuse_tab("https://youtube.com", "firefox.exe")
+    hands.shield.begin("Open YouTube in a new tab")
+    assert not hands.reuse_tab("https://youtube.com", "") and not taken
+    hands.shield.begin("Go to YouTube")
+    assert not hands.reuse_tab("https://youtube.com", "") and taken == [tab, current]
 
 
 @pytest.mark.parametrize("said", ["Yeah, type this in", "write that in for me", "okay put this in, what's next", "paste it"])

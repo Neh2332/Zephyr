@@ -89,6 +89,7 @@ class Mem:
     def __init__(self, changed=lambda: None):
         self.changed, self.lock, self.on, self.told, self.saved_at = changed, threading.RLock(), True, set(), time.monotonic()
         kept = store.read_json(store.MEM)
+        self.contacts = [c for c in kept.get("contacts", []) if isinstance(c, dict) and self.valid_contact(c.get("app"), c.get("name"), c.get("thread"))][:100]
         wanted = {"id", "kind", "cue", "text", "count", "at"}
         self.notes = [note for note in kept.get("notes") or [] if isinstance(note, dict) and wanted <= set(note) and note["kind"] in WORTH]
         self.apps = {name: app for name, app in (kept.get("apps") or {}).items() if isinstance(app, dict) and isinstance(app.get("days"), dict) and isinstance(app.get("screens"), dict)}
@@ -103,10 +104,39 @@ class Mem:
                 app["days"] = {day: minutes for day, minutes in app["days"].items() if day > oldest}
             busiest = sorted((name for name in self.apps if self.apps[name]["days"]), key=self.minutes, reverse=True)[:APPS]
             self.apps = {name: self.apps[name] for name in busiest}
-            store.write_json(store.MEM, {"notes": self.notes, "apps": self.apps})
+            store.write_json(store.MEM, {"notes": self.notes, "apps": self.apps, "contacts": self.contacts})
             self.saved_at = time.monotonic()
         if not quietly:
             self.changed()
+
+    @staticmethod
+    def valid_contact(app, name, thread):
+        return (isinstance(app, str) and app in ("discord", "instagram", "messenger", "signal", "whatsapp", "telegram", "slack", "teams")
+                and isinstance(name, str) and re.fullmatch(r"[\w.'-]+(?: [\w.'-]+){0,3}", name) and len(name) <= 64 and not SECRET.search(name)
+                and isinstance(thread, str) and re.fullmatch(r"[\w.-]{0,80}", thread))
+
+    def contact(self, app, name):
+        with self.lock:
+            return next((c for c in self.contacts if self.on and c["app"] == app and c["name"].casefold() == name.casefold()), None)
+
+    def remember_contact(self, app, name, thread):
+        if not self.on or not self.valid_contact(app, name, thread):
+            return None
+        with self.lock:
+            old = self.contact(app, name)
+            if old and old["thread"]:
+                return old if old["thread"] == thread else None
+            if old and not thread:
+                return old
+            person = {"app": app, "name": name, "thread": thread}
+            self.contacts = [person, *[c for c in self.contacts if c != old][:99]]
+            self.save()
+            return person
+
+    def remove_contact(self, person):
+        with self.lock:
+            self.contacts = [c for c in self.contacts if c != person]
+            self.save()
 
     def worth(self, note):
         try:
@@ -305,5 +335,6 @@ class Mem:
 
     def clear(self):
         with self.lock:
+            self.contacts = []
             self.notes, self.apps, self.told = [], {}, set()
             self.save()

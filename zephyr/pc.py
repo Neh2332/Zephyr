@@ -94,6 +94,11 @@ OFFICE = {"winword.exe", "excel.exe", "powerpnt.exe", "onenote.exe", "acrobat.ex
 HOLDS = {"ctrl": (17, 8), "shift": (16, 4), "alt": (18, 0)}
 SNAPS = {"win+up", "win+down", "win+left", "win+right"}
 BROWSERS = {"chrome.exe", "msedge.exe", "firefox.exe", "helium.exe", "brave.exe", "opera.exe", "vivaldi.exe"}
+CHAT_APPS = {"discord.exe", "slack.exe", "whatsapp.exe", "whatsapp.root.exe", "telegram.exe", "signal.exe", "messenger.exe", "ms-teams.exe", "teams.exe"}
+CHAT_SITES = {"discord.com": "/channels/@me/", "web.whatsapp.com": "/", "web.telegram.org": "/", "www.messenger.com": "/t/", "www.instagram.com": "/direct/t/"}
+REEL = re.compile(r"https://(?:www\.)?instagram\.com/reels?/([\w-]+)/?(?:\?[^ ]*)?")
+SEND_BUTTON = re.compile(r"send(?: (?:now|message|dm|text))?(?: \(enter\))?", re.I)
+DIRECT = re.compile(r"(?:(?:oh|yeah|okay|ok|hey|zephyr|please|just|now|can you|could you|would you|go ahead and|go)[, ]+)*((?:send|message|text|dm|share) .+)", re.I)
 Element = namedtuple("Element", "kind name value state rect item")
 BUTTONS = {"left": (0x201, 0x202, 1), "right": (0x204, 0x205, 2), "middle": (0x207, 0x208, 16)}
 
@@ -355,6 +360,69 @@ def flat(text):
     return " ".join(str(text or "").split())
 
 
+def chat_url(items):
+    pages = [e.value for e in items if e.kind == "document" and "://" in e.value]
+    return pages[0] if len(pages) == 1 else ""
+
+
+def chat_identity(exe, items):
+    url, host = shield.split_address(chat_url(items))
+    app = exe.split(".")[0].removeprefix("ms-")
+    if exe in BROWSERS:
+        app = host.split(".")[-2] if host in CHAT_SITES else ""
+    if not url or url.scheme != "https" or host not in CHAT_SITES or host.split(".")[-2] != app:
+        return app, ""
+    path = re.fullmatch(r"/(?:channels/@me|direct/t|t)/([\w.-]{1,80})/?", url.path)
+    return app, path[1] if path and host in ("discord.com", "www.instagram.com", "www.messenger.com") else ""
+
+
+def live_message(box):
+    value = flat(box.item.GetCurrentPropertyValue(30045))
+    if not value and box.name.lower().startswith("message @"):
+        pattern = box.item.GetCurrentPattern(10014)
+        if pattern:
+            core = auto.uiautomation._AutomationClient.instance().UIAutomationCore
+            value = flat(pattern.QueryInterface(core.IUIAutomationTextPattern).DocumentRange.GetText(501))
+    return value
+
+
+def chat_recipient(exe, title, items, box):
+    host = ""
+    if exe in BROWSERS:
+        url, host = shield.split_address(chat_url(items))
+        if host not in CHAT_SITES or url.scheme != "https" or not url.path.startswith(CHAT_SITES[host]):
+            return ""
+    elif exe not in CHAT_APPS:
+        return ""
+    if not box or SEARCHES.search(box.name) or re.search(r"\b(?:channel|group|thread|comment|reply)\b|#", box.name, re.I):
+        return ""
+    label = re.fullmatch(r"(?:message|chat with|send (?:a )?message to) @?(.+)", box.name, re.I)
+    if (exe == "discord.exe" or host == "discord.com") and not box.name.lower().startswith("message @"):
+        return ""
+    heading = re.fullmatch(r"@?(.+?) (?:-|–|\|) (?:Discord|Slack|WhatsApp|Telegram|Signal|Messenger|Microsoft Teams|Instagram)(?: - .+)?", title, re.I)
+    if label and heading and label[1].casefold() != heading[1].casefold():
+        return ""
+    if label:
+        return label[1]
+    return heading[1] if heading and WRITES.search(box.name) else ""
+
+
+def matches_message(request, recipient, body, original):
+    if not re.fullmatch(r"[\w.'-]+(?: [\w.'-]+){0,3}", recipient) or re.search(r"\b(?:and|or|everyone|all|group|here|him|her|them|this|that)\b", recipient, re.I):
+        return False
+    who = "@?" + re.escape(recipient)
+    if re.fullmatch(rf"send (?:(?:this|that|the) message|it) to {who}", request, re.I):
+        return body == original
+    if re.fullmatch(r"(?:this|that|the) (?:message|reel|file|photo|link)|it", body, re.I):
+        return False
+    literal = re.escape(body.rstrip("."))
+    if not literal:
+        return False
+    return bool(re.fullmatch(
+        rf'(?:(?:(?:message|text|dm) {who}|send {who}(?: (?:a|this|the) message)?|send (?:a |this |the )?message to {who})(?:[:,] | (?:saying |that says )?)["“]?{literal}["”]?|send ["“]?{literal}["”]? to {who})',
+        request, re.I))
+
+
 def gap(one, other):
     return max(one[0] - other[2], other[0] - one[2], one[1] - other[3], other[1] - one[3], 0)
 
@@ -502,7 +570,12 @@ class PC:
         self.turned, self.pressed, self.remarks, self.past = {}, set(), [], set()
         self.faces = reflex.Faces()
         self.shield, self.sites, self.kit = shield.Shield(), {}, kit.Kit(self)
-        self.request, self.log = "", lambda *_: None
+        self.direct_sends, self.request, self.reel, self.original = False, "", "", ""
+        self.speech_start, self.last_scene, self.previous_scene = None, None, ""
+        self.destination = ""
+        self.plan, self.last_contact, self.contact_hint = None, None, ""
+        self.follow_contact = None
+        self.log = lambda *_: None
         self.forget()
 
     def forget(self):
@@ -559,6 +632,8 @@ class PC:
         if self.sure:
             return
         field = self.field_name(hwnd) if field is None else field
+        if self.destination == "discord" and exe_of(hwnd) == "discord.exe" and field.lower().startswith("message #"):
+            self.refuse("That's a Discord server channel. Open the person's direct message instead")
         self.refuse(self.shield.typing(text, self.place(hwnd, True), field, self.outside(hwnd), self.sort_of(hwnd), self.typed.get(hwnd, "")))
         self.shield.wrote.append(text)
 
@@ -594,6 +669,62 @@ class PC:
 
     def front(self):
         return host_of(win32gui.GetForegroundWindow())
+
+    def speech_context(self):
+        try:
+            hwnd = win32gui.GetForegroundWindow()
+            if hwnd and exe_of(hwnd) not in VAULTS and self.foreign(hwnd):
+                return time.monotonic(), hwnd, win32gui.GetWindowText(hwnd)[:80], win32gui.GetCursorPos()
+        except win32gui.error:
+            return None
+
+    def observe(self):
+        start = self.speech_context()
+        if self.kit.careful or not start or history.SECRET.search(start[2]):
+            return ""
+        _, hwnd, title, _ = start
+        parts = [title]
+        client = auto.uiautomation._AutomationClient.instance()
+        api, core = client.IUIAutomation, client.UIAutomationCore
+        condition = api.CreateOrCondition(api.CreatePropertyCondition(30008, True), api.CreatePropertyCondition(30079, True))
+        props = api.CreateCacheRequest()
+        for key in (30003, 30005, 30008, 30019, 30022):
+            props.AddProperty(key)
+        items = api.ElementFromHandle(hwnd).FindAllBuildCache(core.TreeScope_Descendants, condition, props)
+        for n in range(min(12, items.Length)):
+            item = items.GetElement(n)
+            if item.CachedIsPassword:
+                return ""
+            kind = KINDS.get(item.CachedControlType)
+            name = flat(item.CachedName)[:55]
+            if item.CachedIsOffscreen or not kind or not name or history.SECRET.search(name) or shield.CONTACT.search(name):
+                continue
+            parts.append(f"{'focus' if item.CachedHasKeyboardFocus else 'selected'} {kind}: {name}")
+        if self.front() != hwnd or self.kit.careful:
+            return ""
+        return " | ".join(parts[:4])[:190]
+
+    def predict(self, text):
+        found = commands.match(text, self.apps)
+        if not found:
+            found = commands.chain(commands.clauses(text), self.apps)
+        if not found or found[0] != "steps" or not found[1]:
+            return None
+        step = found[1][0]
+        if not all(s.startswith(("open ", "focus ", "move ", "scroll ")) for s in found[1]):
+            return None
+        plan = SimpleNamespace(words=text.casefold().strip(" ."), found=found, at=time.monotonic(), tab=0, app="")
+        if step.startswith("open https://"):
+            url = step.split()[1]
+            match = self.site_title(url)
+            if match:
+                for hwnd in windows():
+                    if exe_of(hwnd) in BROWSERS and any(match.search(tab.CurrentName or "") for tab in self.browser_tabs(hwnd, match)):
+                        plan.tab = hwnd
+                        break
+        elif step.startswith("open ") and step[5:] in self.apps:
+            plan.app = step[5:]
+        return plan
 
     def in_front(self):
         hwnd = self.front()
@@ -679,6 +810,12 @@ class PC:
         self.reach(users)
 
     def begin(self, again=False, gently=False):
+        self.plan, self.contact_hint = None, ""
+        self.follow_contact = None
+        self.request, self.reel, self.original = "", "", ""
+        self.destination, self.speech_start = "", None
+        self.previous_scene = self.last_scene[1] if self.last_scene and time.monotonic() - self.last_scene[0] < 90 else ""
+        self.last_scene = None
         self.began_at = self.step_at = time.monotonic()
         self.held, self.agreed, self.journal, self.pictured = False, set(), [], None
         self.turned, self.remarks = {}, []
@@ -734,7 +871,155 @@ class PC:
         count = max(1, min(length, round(min(longest, length * 0.022) * self.tempo / FRAME)))
         return [length * (n + 1) // count for n in range(count)]
 
+    def prepare_send(self, text):
+        recent, self.last_contact = self.last_contact, None
+        if not self.direct_sends or self.kit.careful:
+            return
+        match = DIRECT.fullmatch(flat(text).rstrip("."))
+        if not match or re.search(r"\b(?:don['’]?t send|do not send|not yet|schedule|unless|before sending|instead|cancel|draft|preview|everyone|all of|ask first|and then)\b", text, re.I):
+            return
+        self.request = match[1]
+        if self.mem and self.mem.on:
+            self.resolve_contact(recent)
+        site = re.fullmatch(r"((?:message|text|dm|send) @?[\w.'-]+(?: [\w.'-]+){0,2}) (?:on|via|in) (discord|slack|whatsapp|telegram|signal|messenger)[:,]? (.+)", self.request, re.I)
+        if site:
+            self.request = f"{site[1]} {site[3]}"
+            self.destination = site[2].lower()
+        if re.search(r"\b(?:reel|this message|that message|the message|it to)\b", self.request, re.I):
+            items = self.scan(self.hwnd).values()
+            if exe_of(self.hwnd) in BROWSERS and (reel := REEL.fullmatch(chat_url(items))):
+                self.reel = reel[1]
+            focused = [e.value for e in items if e.kind == "edit" and "focused" in e.state and WRITES.search(e.name)]
+            if len(focused) == 1:
+                self.original = focused[0]
+        if self.follow_contact and "reel" in self.request.lower() and (not self.reel or self.reel == recent[2]):
+            self.request = ""
+            self.contact_hint = "The previous Reel is unchanged or unavailable. Clarify which item before sending."
+
+    def resolve_contact(self, recent):
+        follow = re.fullmatch(r"(?:send|share) (?:him|her|them) (?:this|that) (?:one|reel)(?: too)?", self.request, re.I)
+        message = re.fullmatch(r"(?:text|message|dm) (?:him|her|them)[:,]? (.+)", self.request, re.I)
+        if follow or message:
+            if recent and time.monotonic() - recent[0] < 120:
+                person = recent[1]
+                app, name = person["app"], person["name"]
+                if self.mem.contact(app, name) is person:
+                    self.contact_hint = f"Last direct recipient: {name} on {app}. Verify the current target."
+                    self.follow_contact, self.destination = person, app
+                    self.request = f"Send this reel to {name}" if follow else f"Message {name}: {message[1]}"
+                    return
+            self.request = ""
+            self.contact_hint = "No recent recipient is established. Clarify who they mean."
+            return
+        matches = [c for c in self.mem.contacts if re.search(rf"(?<!\w){re.escape(c['name'])}(?!\w)", self.request, re.I)]
+        if len(matches) == 1:
+            person = matches[0]
+            self.contact_hint = f"Previously messaged {person['name']} on {person['app']}. Use only if consistent with their request."
+        elif len(matches) > 1:
+            self.contact_hint = "Multiple saved contacts match. Resolve the app and person first."
+
+    def direct_send(self, hwnd, spot=None):
+        request, self.request = self.request, ""
+        if not request or not self.direct_sends or self.kit.careful or self.shield.tricky or self.shield.blocks or self.shield.only_looking:
+            return False
+        if hwnd != self.hwnd or hwnd != self.front() or time.monotonic() - self.began_at > 90:
+            return False
+        exe, title = exe_of(hwnd), win32gui.GetWindowText(hwnd)
+        if exe not in CHAT_APPS | BROWSERS:
+            return False
+        items = list(self.scan(hwnd).values())
+        if self.destination:
+            host = shield.split_address(chat_url(items))[1] if exe in BROWSERS else ""
+            if self.destination != exe.split(".")[0] and host not in (f"{self.destination}.com", f"web.{self.destination}.com", f"www.{self.destination}.com", f"web.{self.destination}.org"):
+                return False
+        if any(re.search(r"\b(?:remove attachment|remove file|remove photo|send money|send payment)\b", e.name, re.I) for e in items if e.kind == "button"):
+            return False
+        buttons = [e for e in items if e.kind == "button" and SEND_BUTTON.fullmatch(e.name)]
+        if spot and (len(buttons) != 1 or not inside((*spot, *spot), buttons[0].rect)):
+            return False
+        boxes = [e for e in items if e.kind == "edit" and (e.value or e.name.lower().startswith("message @")) and not SEARCHES.search(e.name)]
+        box = boxes[0] if len(boxes) == 1 else None
+        who = chat_recipient(exe, title, items, box)
+        if box and who:
+            try:
+                body = flat(box.value) or live_message(box)
+            except (comtypes.COMError, AttributeError, OSError):
+                return False
+            box = box._replace(value=body)
+            if not body or len(body) > 500 or (not spot and "focused" not in box.state) or (spot and gap(box.rect, buttons[0].rect) >= 200):
+                return False
+            if self.reel and (link := REEL.fullmatch(body)) and link[1] == self.reel and "?" not in body:
+                if not self.matches_reel(request, who):
+                    return False
+            elif history.SECRET.search(body) or shield.SECRET_ASKED.search(body) or shield.SECRET_VALUE.search(body) or shield.CONTACT.search(body) or re.search(r"\d{4,}|@everyone|@here", body, re.I):
+                return False
+            elif not matches_message(request, who, body, self.original):
+                return False
+        elif self.reel and spot and not boxes and exe in BROWSERS:
+            reel = REEL.fullmatch(chat_url(items))
+            if not reel or reel[1] != self.reel or not any(e.name.lower() in ("send to", "share to", "send to:") for e in items):
+                return False
+            selected = [e.name for e in items if e.state in (" (selected)", " (on)") and e.kind in ("item", "row", "checkbox", "radio")]
+            if len(selected) != 1:
+                return False
+            who = selected[0].lstrip("@")
+            if not self.matches_reel(request, who):
+                return False
+        else:
+            return False
+
+        app, thread = chat_identity(exe, items)
+        known = self.mem.contact(app, who) if self.mem else None
+        if known and known["thread"] and known["thread"] != thread:
+            return False
+        if self.follow_contact and (known is not self.follow_contact or not thread or thread != known["thread"]):
+            return False
+
+        def unchanged():
+            if not self.direct_sends or self.kit.careful or self.front() != hwnd or win32gui.GetWindowText(hwnd) != title:
+                return False
+            try:
+                if thread:
+                    document = next(e for e in items if e.kind == "document" and e.value == chat_url(items))
+                    if document.item.GetCurrentPropertyValue(30045) != document.value:
+                        return False
+                if box and (live_message(box) != body or flat(box.item.CurrentName) != box.name):
+                    return False
+                return bool(spot or box.item.CurrentHasKeyboardFocus)
+            except Exception:
+                return False
+
+        self.check()
+        if not unchanged():
+            return False
+        if spot:
+            if not self.use(buttons[0].item, "button", 1):
+                return False
+        else:
+            self.press([13], unchanged)
+        self.commit(f"Send to {who}")
+        self.typed.pop(hwnd, None)
+        if box and not self.went(box):
+            raise RuntimeError("Couldn't verify the send. Don't send it again.")
+        self.pause(0.12)
+        if self.mem and self.mem.on and not self.kit.careful:
+            try:
+                person = self.mem.remember_contact(app, who, thread)
+                if person:
+                    self.last_contact = time.monotonic(), person, self.reel
+            except OSError:
+                self.remarks.append("The message was sent, but I couldn't save the contact.")
+        self.follow()
+        return True
+
+    def matches_reel(self, request, who):
+        if not re.fullmatch(r"[\w.]{1,30}", who) or who.lower() in ("everyone", "all", "him", "her", "them"):
+            return False
+        name = "@?" + re.escape(who)
+        return bool(re.fullmatch(rf"(?:send|share) (?:(?:this|that|the) reel (?:to|with) {name}|{name} (?:this|that|the) reel)", request, re.I))
+
     def approve(self, what, detail=""):
+        self.request = ""
         if (what, detail) in self.agreed:
             self.commit(what)
             return
@@ -1044,6 +1329,73 @@ class PC:
             return 1
         return sum(self.told.get(key) != element[:4] for key, element in self.scan().items())
 
+    def browser_tabs(self, hwnd, match):
+        client = auto.uiautomation._AutomationClient.instance()
+        api, core = client.IUIAutomation, client.UIAutomationCore
+        root = api.ElementFromHandle(hwnd)
+        props = api.CreateCacheRequest()
+        props.AddProperty(30005)
+        props.AddProperty(30079)
+        tabs = root.FindAllBuildCache(core.TreeScope_Descendants, api.CreatePropertyCondition(30003, 50019), props)
+        for index in range(tabs.Length):
+            item = tabs.GetElement(index)
+            if not item.GetCachedPropertyValue(30079) and not match.search(item.CachedName or ""):
+                continue
+            parent = api.ControlViewWalker.GetParentElement(item)
+            while parent and parent.CurrentControlType not in (50030, 50032):
+                parent = api.ControlViewWalker.GetParentElement(parent)
+            if parent and parent.CurrentControlType == 50032:
+                yield item
+
+    def site_title(self, url):
+        parsed, host = shield.split_address(url)
+        if not parsed or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+            return None
+        host = host.removeprefix("www.")
+        site = next((label for label, address in commands.SITES.items() if address == host), "")
+        if not site:
+            return None
+        return re.compile(rf"(?:^| [-|–] ){re.escape(site)}(?: - (?:playing audio|muted))?$", re.I)
+
+    def reuse_tab(self, url, browser):
+        match = self.site_title(url)
+        if not match or re.search(r"\b(?:new|another|separate|fresh) (?:tab|window)\b", self.shield.asked, re.I):
+            return False
+        host = shield.split_address(url)[1].removeprefix("www.")
+        candidates = windows()
+        if self.plan and self.plan.tab in candidates:
+            candidates.sort(key=lambda w: w != self.plan.tab)
+        for hwnd in candidates:
+            exe = exe_of(hwnd)
+            if exe not in BROWSERS or browser and browser != exe:
+                continue
+            try:
+                tabs = list(self.browser_tabs(hwnd, match))
+                current = next((tab for tab in tabs if tab.GetCurrentPropertyValue(30079)), None)
+                for tab in sorted(tabs, key=lambda t: t is not current):
+                    if not match.search(tab.CurrentName or ""):
+                        continue
+                    self.check()
+                    if tab is not current and not self.use(tab, "tab", 1):
+                        continue
+                    if win32gui.IsIconic(hwnd):
+                        win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
+                    self.pause(0.08)
+                    address = chat_url(self.scan(hwnd).values())
+                    page, domain = shield.split_address(address)
+                    if page and page.scheme == "https" and domain.removeprefix("www.") == host:
+                        if not self.in_use() and self.front() != hwnd:
+                            self.reach(hwnd)
+                        self.hwnd = self.note.hwnd = hwnd
+                        self.note.kind = "safe"
+                        self.glide_to(hwnd)
+                        return True
+                    if current and current is not tab:
+                        self.use(current, "tab", 1)
+            except (comtypes.COMError, win32gui.error, OSError):
+                continue
+        return False
+
     def do_open(self, action):
         name = action["text"].strip().strip("\"'")
         before = self.front()
@@ -1056,11 +1408,14 @@ class PC:
             if page[2] and not browser:
                 raise ValueError(f"No installed browser called {page[2]}")
             exe = os.path.basename(browser).lower() if browser else self.default_browser()
+            if self.reuse_tab(url, exe if browser else ""):
+                return
             command, target, name = [browser, url] if browser else None, url, ""
         elif re.match(r"ms-settings:[\w-]*$", name, re.I):
             exe, target, name = "", name, ""
         else:
-            name = self.find_app(name)
+            if not self.plan or self.plan.app != name or name not in self.apps:
+                name = self.find_app(name)
             self.refuse(self.shield.app(name))
             exe, target = "", "shell:AppsFolder\\" + self.apps[name]
         if command:
@@ -1359,6 +1714,8 @@ class PC:
         if self.note.inside is False and kind in ROWS | {"edit", "tab", "combobox"} and (action.get("button") or "left") == "left":
             self.note.kind = "safe"
         if risk_of_click(name, exe_of(top), kind, bool(typed)):
+            if plainly and kind == "button" and SEND_BUTTON.fullmatch(name) and self.direct_send(top, spot):
+                return
             self.approve(f"Click \"{name[:80]}\" in {win32gui.GetWindowText(top)[:60]}", typed)
             self.typed.pop(top, None)
         self.show("press", spot)
@@ -2097,7 +2454,7 @@ class PC:
             return
         try:
             focused = auto.GetFocusedControl()
-            if focused and focused.ControlType == 50004:
+            if focused and focused.ControlType in (50003, 50004):
                 return
             boxes = [e for e in self.scan(hwnd).values() if e.kind == "edit" and not SEARCHES.search(e.name)]
             if len(boxes) == 1:
@@ -2253,6 +2610,8 @@ class PC:
         self.shield_key(combo, hwnd)
         self.weigh_key(combo, hwnd)
         if risk_of_keys(combo, exe_of(hwnd), win32gui.GetWindowText(hwnd)):
+            if combo == "enter" and self.direct_send(hwnd):
+                return
             sending = combo.split("+")[-1] == "enter"
             detail = self.written() if sending else ""
             unseen = ". I can't read what is in the box" if sending and not detail else ""
@@ -2320,7 +2679,7 @@ class PC:
 
     def still_there(self, box):
         try:
-            return flat(box.value) in flat(shield.clean(box.item.GetCurrentPropertyValue(30045)))
+            return flat(box.value) in flat(shield.clean(live_message(box)))
         except Exception:
             return any(e.kind == "edit" and flat(e.value) == flat(box.value) for e in self.scan(self.hwnd).values())
 
@@ -2366,6 +2725,8 @@ class PC:
             self.do_key({"do": "key", "text": "enter"})
             return
         self.refuse(self.shield.sending())
+        if self.direct_send(hwnd):
+            return
         box, button = self.draft(hwnd)
         there, words, at = self.wrote
         if not box and there != hwnd and self.alive(there) and exe_of(there) not in TERMINALS | VAULTS and time.monotonic() - at < 600:
@@ -2437,7 +2798,7 @@ class PC:
         elif combo == "ctrl+s":
             note.kind = "final"
 
-    def press(self, codes):
+    def press(self, codes, verify=None):
         self.check()
         if 27 in codes:
             self.own_esc = time.monotonic()
@@ -2448,6 +2809,8 @@ class PC:
             send(events)
             return
         with self.borrow():
+            if verify and not verify():
+                raise PermissionError("The chat changed. I stopped before pressing Enter.")
             send(events)
             time.sleep(0.05)
 
@@ -2624,10 +2987,36 @@ class PC:
     def number(self, key):
         return self.numbers.setdefault(key, len(self.numbers) + 1)
 
+    def scene(self, pairs, title):
+        if self.kit.careful:
+            self.last_scene = None
+            return ""
+        hints = []
+        for state in ("focused", "selected"):
+            labels = [f"{e.kind} {e.name[:55]}" for _, e in pairs if state in e.state and e.name and not history.SECRET.search(e.name)]
+            if labels:
+                hints.append(f"{state}: " + ", ".join(labels[:3]))
+        start, self.speech_start = self.speech_start, None
+        if start and time.monotonic() - start[0] < 30:
+            _, hwnd, caption, point = start
+            if hwnd == self.hwnd and caption == win32gui.GetWindowText(hwnd)[:80]:
+                under = [(n, e) for n, e in pairs if e.name and e.kind != "document" and inside((*point, *point), e.rect)]
+                if under:
+                    number, element = min(under, key=lambda pair: (pair[1].rect[2] - pair[1].rect[0]) * (pair[1].rect[3] - pair[1].rect[1]))
+                    if not history.SECRET.search(element.name):
+                        hints.append(f"pointer at speech start: {number} {element.name[:55]}")
+            elif caption and not history.SECRET.search(caption):
+                hints.append(f"window at speech start: {caption}")
+        summary = "; ".join(hints)
+        if not history.SECRET.search(title) and not self.shield.tricky:
+            self.last_scene = time.monotonic(), f"{title} {summary}".strip()[:260]
+        return summary
+
     def read_elements(self, find=""):
         self.elements, self.pressed = {}, set()
         others, lines = self.others(), [self.headline()]
         if self.locked():
+            self.last_scene, self.previous_scene, self.speech_start = None, "", None
             self.forget()
             return lines + ["This is a password manager, so its contents are hidden."]
         found = self.scan()
@@ -2643,6 +3032,8 @@ class PC:
             pairs.append((number, element))
             if old != element[:4]:
                 fresh.append((number, element))
+        if hints := self.scene(pairs, lines[0]):
+            lines.append("Current context: " + hints)
         gone = [self.numbers[key] for key in before if key not in found] if same else []
         again = self.past & {e.name for _, e in fresh} if same else set()
         if same:

@@ -1,4 +1,5 @@
 import asyncio
+import concurrent.futures
 import ctypes
 import logging
 import os
@@ -9,6 +10,7 @@ import time
 import wave
 import winsound
 from collections import deque
+from concurrent.futures import wait
 from ctypes import wintypes
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -38,7 +40,7 @@ import tongues
 import updates
 import voice
 from brain import Brain, plan_used
-from flow import Flow
+from flow import Flow, Preview
 from pc import PC, along, auto, names_in
 from bar import Bar
 from motion import lively
@@ -75,6 +77,9 @@ class Agent:
         self.asleep, self.shut, self.ear_off, self.app_names = False, False, threading.Event(), []
         self.waiting, self.lining_up, self.last_reply = deque(maxlen=5), threading.RLock(), ""
         self.question, self.answered, self.reply, self.deciding = threading.Event(), threading.Event(), "", False
+        self.speech_start = None
+        self.observer = concurrent.futures.ThreadPoolExecutor(1, initializer=comtypes.CoInitialize)
+        self.preview = None
         self.asking, self.testing, self.asked_at = threading.Lock(), False, 0.0
         self.bar_window, self.options, self.overheard = 0, [], False
         self.alerts, self.memory = alerts.Alerts(lambda: self.show("kept", None)), memory.Memory(lambda: self.show("kept", None))
@@ -97,6 +102,11 @@ class Agent:
         self.brain.use_instant, self.mem.on = settings["instant"], settings["learn"]
         self.ear.on, self.brain.keep_log = settings["only_mine"], settings["log"]
         self.pc.kit.mail, self.pc.kit.careful = settings["mail"], settings["careful"]
+        self.pc.direct_sends = settings["direct_sends"]
+        if settings["careful"] or not settings["live_context"]:
+            self.drop_preview()
+        if settings["careful"] or not settings["learn"]:
+            self.pc.last_contact = None
         self.brain.set_careful(settings["careful"])
         tongues.now = settings["language"]
         if self.voice:
@@ -542,6 +552,7 @@ class Agent:
 
     def stop_listening(self):
         self.off.set()
+        self.drop_preview()
         self.drop_flow()
         self.halt()
 
@@ -592,8 +603,21 @@ class Agent:
         self.listening.clear()
         self.show("hearing", (False, trouble))
 
+    def drop_preview(self):
+        if self.preview:
+            self.preview.stopped.set()
+            self.preview = None
+
     def on_talking(self, on):
         self.show("talking", on)
+        if not on and self.preview:
+            self.preview.stopped.set()
+        if on and not self.testing and not self.asleep:
+            self.drop_preview()
+            self.speech_start = self.pc.speech_context()
+            if self.settings["live_context"] and not self.settings["careful"] and not self.off.is_set() and not self.call and not self.busy() and not self.question.is_set():
+                self.preview = Preview(self.pc)
+                self.observer.submit(self.preview.observe)
         if on and not self.testing and not self.call:
             self.drop_flow()
             if not self.busy():
@@ -603,6 +627,11 @@ class Agent:
         if not (self.settings["instant"] and self.settings["flow"] and self.hearing) or self.off.is_set() or self.testing or self.call or self.question.is_set() or self.last_reply.endswith("?"):
             return
         with self.lining_up:
+            if self.preview:
+                self.preview.words = "" if commands.stopping(text) is not None or commands.changed_mind(text) else commands.fix_names(text, self.pc.apps)
+                return
+            if self.settings["careful"]:
+                return
             if self.busy() or self.waiting or commands.stopping(text) is not None or commands.changed_mind(text):
                 return
             if not self.flow:
@@ -654,7 +683,7 @@ class Agent:
                     if meant == "request" and not (self.job and self.job.quiet):
                         self.show("notice", "I'll do that next")
                 else:
-                    self.begin(text, True, other)
+                    self.begin(text, True, other, direct=True)
 
     def wanted(self, text):
         if self.last_reply.endswith("?") and time.monotonic() - self.ear.used_at < 60 or commands.called(text) is not None or self.settings["instant"] and commands.match(text, self.pc.apps):
@@ -742,7 +771,7 @@ class Agent:
                 return
             if self.busy():
                 self.halt()
-            self.begin(text)
+            self.begin(text, direct=True)
 
     def redirect(self, text, voiced=False):
         with self.lining_up:
@@ -771,9 +800,18 @@ class Agent:
             job.quiet = False
             self.show("heard", "" if job.voiced else job.text)
 
-    def begin(self, text, spoken=False, other="", earlier=None, undo="", voiced=False, flow=None):
+    def begin(self, text, spoken=False, other="", earlier=None, undo="", voiced=False, flow=None, direct=False):
         quiet = spoken and not flow and not self.last_reply.endswith("?") and commands.meant(text) == "maybe"
         self.job = SimpleNamespace(text=text, quiet=quiet, voiced=spoken or voiced, replaced=False, pending="", earlier=earlier, undo=undo, flow=flow, entry="", tone=self.voice.tone if spoken and self.voice else None, notes=[], story=[*(earlier.story if earlier else []), text])
+        self.job.direct = direct and not quiet
+        self.job.speech_start = self.speech_start if direct and spoken else None
+        preview = self.preview
+        if preview and self.job.direct and spoken and not self.settings["careful"]:
+            self.job.changes, self.job.plan = preview.finish(text)
+            if not self.settings["flow"]:
+                self.job.plan = None
+        self.drop_preview()
+        self.speech_start = None
         if not quiet:
             self.show("heard", "" if self.job.voiced else text)
         self.task = asyncio.run_coroutine_threadsafe(self.work(text, self.task, spoken, other, self.job), self.loop)
@@ -820,6 +858,20 @@ class Agent:
             self.answer("")
             asyncio.run_coroutine_threadsafe(self.make_sure(self.task), self.loop)
             self.show("act", words)
+
+    def leave(self, longest=4):
+        end = threading.Timer(longest, os._exit, (0,))
+        end.daemon = True
+        end.start()
+        try:
+            task = self.task if self.busy() else None
+            self.halt()
+            if task:
+                wait([task], 2)
+            asyncio.run_coroutine_threadsafe(self.brain.close(), self.loop).result(longest)
+        except Exception:
+            logging.exception("Claude did not close in time")
+        end.cancel()
 
     async def make_sure(self, task):
         if task.done():
@@ -1270,12 +1322,16 @@ def main():
     agent.start()
     QTimer.singleShot(0, lambda: signal(STARTED))
     app.exec()
+    agent.off.set()
+    agent.drop_preview()
+    agent.observer.shutdown(wait=False, cancel_futures=True)
     interface.tray.hide()
-    agent.halt()
-    try:
-        asyncio.run_coroutine_threadsafe(agent.brain.close(), agent.loop).result(5)
-    except Exception:
-        pass
+    for window in app.topLevelWidgets():
+        window.hide()
+    app.processEvents()
+    agent.leave()
+    lock.unlock()
+    os._exit(0)
 
 
 if __name__ == "__main__":

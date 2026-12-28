@@ -2,7 +2,14 @@
 
 ## Unreleased
 
-- A power button at the end of the bar quits Zephyr completely
+- Live context tracks focus and selection changes during speech and prepares matching commands before the final transcript arrives.
+- Zephyr-Mem remembers people after direct sends. Follow-ups can reuse the previous conversation when its ID matches. Review or remove contacts under Settings, Memory.
+
+- Zephyr uses focus, selection, pointer location and recent screen context for follow-ups. It checks for existing tabs before opening common sites and distinguishes Discord DMs from channels.
+
+- Direct sends can skip the second confirmation for one explicitly requested chat message or Instagram Reel when Zephyr can match the recipient and content
+
+- A power button at the end of the bar quits Zephyr completely. Nothing keeps running, even when a task or Claude is stuck
 - Fixed the screen freezing for almost two seconds while Zephyr starts. Speech also loads and answers about a third faster
 - Starts sooner after you stop talking. Simple commands such as "open Notepad" and "scroll down" no longer wait for the full pause, and the pointer moves faster
 - Works out where to type when you don't say. Zephyr knows which app each open window belongs to, goes back to the one it last typed in, and puts the cursor in the message box

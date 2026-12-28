@@ -27,12 +27,12 @@ Tap **Right Ctrl** and talk. An orange pointer opens apps, clicks and types whil
 - **Finishes the job.** Ask it to fill in a long form and it keeps going to the last field.
 - **Hears you properly.** Two speech models listen together, and Claude uses the context to fix a misheard word.
 - **Knows when you mean it.** It tells a request from talk with other people, on your PC and without tokens. Start with "Zephyr" when you want to be sure.
-- **Starts before you finish.** Say "open Notepad and then write a list" and Notepad opens while you are still talking. Only small things that can be taken back start early, and "no wait" takes them back.
+- **Prepares while you speak.** With Live context on, Zephyr looks for matching windows and tabs during speech. It waits for your final words before acting. If the request changes, the prediction is discarded.
 - **Stays out of the way.** While you talk you see a small sound wave, never your words. The box opens when Zephyr is working or has something to say.
 - **Takes corrections.** Say "no, the other one" while it works and it changes course.
 - **Can take things back.** Say "undo what you just did", or use the History page.
 - **Guards against tricks.** Pages can hide orders for an AI. A guard on your PC checks every step against what you asked and blocks many of these tricks, but not all. See [the guard](#the-guard).
-- **Asks before it matters.** Sending, deleting and buying wait for your yes, spoken or clicked.
+- **Asks before it matters.** Deleting and buying still need approval. You can opt into Direct sends for individual chat messages and Instagram Reels.
 - **Reads pictures itself.** In games, drawings and other windows with no list of buttons, it finds words and shapes on your PC.
 - **Uses few tokens.** Many everyday requests never reach Claude, and pictures show only the part that matters.
 
@@ -140,10 +140,13 @@ Zephyr-Mem learns how you like things done while you use Zephyr. There is nothin
 | Corrections, such as "no, I meant Outlook" | It gets that request right the first time |
 | The steps that finished a task, and what you undid | It takes the short way and skips what you didn't want |
 | Which apps you use, for how long and on which monitor | "Open my browser" opens yours |
+| Names, apps and available conversation IDs after direct sends | "Text him hello" can use the previous recipient for up to two minutes. A name alone still needs confirmation for a follow-up. |
 
 - **It costs no extra Claude requests.** Plain code on your PC writes and picks the notes.
 - **It stays small.** Your rules and the notes that match your request are sent, about 100 tokens at most per request, and each one once per conversation. It keeps 150 notes. Notes you stop using are dropped first.
 - **You're in charge.** See, remove or switch it off under Settings, Memory. "Forget the Firefox rule" works too.
+
+**People you message** holds up to 100 contacts locally. You can remove a single entry or use **Forget all**. A conversation ID identifies a chat, and the same person can have several chats. Contact entries contain no message bodies. The activity log and history have separate controls.
 
 ## Settings
 
@@ -168,6 +171,9 @@ Under **Voice**, pick the language you speak and list names and job words Zephyr
 | | A call's text, once, for the summary, and its recent lines if you ask for something during it |
 
 - File, video, scan and code work runs on your PC. Claude gets the names, text or numbers it needs to answer you, and still pictures from a video only if you ask what is in it.
+- **Direct sends** (Settings, General, Privacy) treats a clear request like "Message Dana: See you Monday" or "Send this Reel to @dana" as permission for one send within 90 seconds. Zephyr checks the visible chat name and message or the Instagram Reel address and single selected recipient. If the app doesn't expose enough information, Zephyr asks. Use unique handles because two people can have the same display name. Careful mode overrides this setting.
+- **Live context** in Settings, General samples the active window title, focused control and selected labels locally about every 350 ms while you speak. It keeps up to three distinct states for the request. These text hints can go to Claude with your request. It skips password managers and pauses for Careful mode and call note-taking. It doesn't record a screen video.
+- For follow-ups Zephyr can also use the pointer position from the start of speech, a screen summary up to 90 seconds old and the previous request for up to two minutes. Careful mode disables these extra hints. A recent contact can help resolve "send him that one too" when a different Instagram Reel is open. Zephyr checks the destination again before sending.
 - **Careful mode** (Settings, General) swaps emails, phone, card and ID numbers for marks such as [email 1] before anything goes to Claude, sends no pictures, always asks before it sends anything, and turns off commands and app scripts. It finds these by their shape, so names, addresses and unusual formats still go through.
 - The **activity log** keeps 90 days of what was asked and done, with emails and long numbers left out. You can check it, save a copy, delete it or turn it off.
 - It only opens files in your Desktop, Documents, Downloads, Pictures, Videos, Music and OneDrive folders. It makes new files instead of changing yours, and leaves out files that look like sign-ins or keys.
@@ -208,7 +214,7 @@ flowchart LR
     E -->|What changed| D
 ```
 
-Apps named early in a longer request open while you talk. Claude is called only after you stop. Each step runs as soon as Claude has written it, and Claude then sees only what changed on screen.
+With Live context and Start while I'm talking enabled, Zephyr prepares common commands locally. With Live context off, reversible steps like launching an app can start early. Claude is called after you stop. Each step runs as soon as Claude has written it, and Claude then sees what changed on screen.
 
 <details>
 <summary><b>Project layout</b></summary>
@@ -222,7 +228,7 @@ zephyr/               the app
   intent.py           tells requests from talk with other people
   tone.py             notes how a voice sounds, as numbers
   shield.py           the guard: decides if a step is safe to run
-  flow.py             starts the first part while you are still talking
+  flow.py             tracks changes and prepares likely actions during speech
   eyes.py             finds words and shapes in a picture
   pc.py               reads the screen, clicks, types, checks risky actions
   alongside.py        reads the words a typing test shows

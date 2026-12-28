@@ -46,6 +46,7 @@ DEFAULTS = {
     "tidy_speech": True,
     "instant": True,
     "flow": True,
+    "live_context": True,
     "screenshots": "When needed",
     "chime": True,
     "hearing": "Best",
@@ -56,6 +57,7 @@ DEFAULTS = {
     "words": "",
     "mail": "Gmail",
     "careful": False,
+    "direct_sends": False,
     "log": True,
 }
 SILENCE = {"Quick": 0.55, "Normal": 0.8, "Patient": 1.4}

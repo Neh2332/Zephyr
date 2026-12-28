@@ -161,3 +161,32 @@ def test_loading_speech_never_locks_the_screen():
     import os
     import voice
     assert voice.transcribe_cpp and os.environ["GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM"] == "1"
+
+
+def test_quitting_ends_zephyr_even_when_something_is_stuck():
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+    code = """
+import asyncio, sys, threading, time
+from concurrent.futures import Future, ThreadPoolExecutor
+sys.path.insert(0, 'zephyr')
+import app
+agent = app.Agent.__new__(app.Agent)
+agent.loop, agent.task = asyncio.new_event_loop(), Future()
+threading.Thread(target=agent.loop.run_forever, daemon=True).start()
+agent.busy, agent.halt = lambda: True, lambda: None
+class Stuck:
+    async def close(self):
+        await asyncio.sleep(60)
+agent.brain = Stuck()
+ThreadPoolExecutor(1).submit(time.sleep, 60)
+print('leaving', flush=True)
+agent.leave(3)
+time.sleep(60)
+"""
+    began = time.monotonic()
+    done = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parent.parent, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+    assert "leaving" in done.stdout and done.returncode == 0, done.stderr
+    assert time.monotonic() - began < 15
