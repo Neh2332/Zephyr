@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Zephyr can click a visible Cancel, Skip Ad or similar button during speech and keeps replies visible while you read aloud.
+
+- Explicit browser tab closures, bookmarks, searches and routine saves skip redundant confirmations. Asking why Zephyr prompted no longer repeats the action.
+
 - Live context tracks focus and selection changes during speech and prepares matching commands before the final transcript arrives.
 - Zephyr-Mem remembers people after direct sends. Follow-ups can reuse the previous conversation when its ID matches. Review or remove contacts under Settings, Memory.
 

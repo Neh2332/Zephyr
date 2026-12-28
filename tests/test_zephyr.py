@@ -1453,24 +1453,26 @@ def test_zephyr_comes_back_in_front_when_something_covers_it(monkeypatch, boxes)
     assert win32gui.GetWindowLong(bar, win32con.GWL_EXSTYLE) & win32con.WS_EX_TOPMOST and not ui.hidden_by(bar)
 
 
-def test_an_answer_stays_up_for_a_moment_when_you_start_talking():
-    from types import SimpleNamespace
-    from bar import LINGER, Bar
-    waits, shrunk = [], []
-    shown = SimpleNamespace(isVisible=lambda: True, hide=lambda: shrunk.append(True))
-    bar = SimpleNamespace(talking=False, compact=False, read_by=time.monotonic() + 6, reply=shown, message=SimpleNamespace(text=lambda: "It's sunny"), long=SimpleNamespace(clear=lambda: None), shrinking=SimpleNamespace(start=waits.append), can_shrink=lambda: True, set_compact=lambda on: None)
-    bar.shrink = lambda: Bar.shrink(bar)
-    Bar.set_talking(bar, True)
-    assert 5900 < waits[-1] <= 6000 and not shrunk
-    bar.talking, bar.read_by = False, time.monotonic() - 1
-    Bar.set_talking(bar, True)
-    assert waits[-1] == LINGER * 1000 >= 2000 and not shrunk
-    bar.shrink()
-    assert shrunk
-    shrunk.clear()
-    bar.talking = False
-    bar.shrink()
-    assert not shrunk
+def test_an_answer_stays_up_while_reading_aloud(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    import bar as bars
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(bars, "lively", lambda: False)
+    bar = bars.Bar(dict(store.DEFAULTS))
+    bar.state = "ready"
+    bar.show()
+    bar.say("It's sunny")
+    bar.set_talking(True)
+    assert not bar.reply_timer.isActive()
+    bar.fold()
+    assert bar.reply.isVisible()
+    bar.set_talking(False)
+    assert bar.reply_timer.isActive()
+    monkeypatch.setattr(bar, "underMouse", lambda: False)
+    monkeypatch.setattr(bar, "isActiveWindow", lambda: False)
+    bar.fold()
+    assert not bar.reply.isVisible()
+    bar.close()
 
 
 def test_the_x_hides_the_bar_in_its_icon_until_something_needs_you(monkeypatch):

@@ -573,6 +573,7 @@ class PC:
         self.direct_sends, self.request, self.reel, self.original = False, "", "", ""
         self.speech_start, self.last_scene, self.previous_scene = None, None, ""
         self.destination = ""
+        self.routine, self.explaining = "", False
         self.plan, self.last_contact, self.contact_hint = None, None, ""
         self.follow_contact = None
         self.log = lambda *_: None
@@ -704,6 +705,53 @@ class PC:
             return ""
         return " | ".join(parts[:4])[:190]
 
+    def quick_target(self, hwnd, target):
+        client = auto.uiautomation._AutomationClient.instance()
+        api, core = client.IUIAutomation, client.UIAutomationCore
+        props = api.CreateCacheRequest()
+        props.AddProperty(30005)
+        visible = api.CreateAndCondition(api.CreatePropertyCondition(30003, 50000), api.CreatePropertyCondition(30022, False))
+        buttons = api.ElementFromHandle(hwnd).FindAllBuildCache(core.TreeScope_Descendants, visible, props)
+        labels = commands.QUICK_BUTTONS[target]
+        match = None
+        for n in range(buttons.Length):
+            button = buttons.GetElement(n)
+            name = flat(button.CachedName).casefold()
+            if name in labels:
+                if match is not None:
+                    return None
+                match = button
+        return match
+
+    def quick_click(self, target, start, claim):
+        if not start or self.kit.careful or self.front() != start[1] or time.monotonic() - start[0] > 5:
+            return False
+        _, hwnd, title, _ = start
+        try:
+            if not self.foreign(hwnd) or exe_of(hwnd) in VAULTS | TERMINALS or history.SECRET.search(title) or re.search(r"\b(?:checkout|payment|purchase|billing|order|subscription|transfer|booking|password|security|delete|uninstall|installing|copying|moving|uploading|downloading)\b", title, re.I):
+                return False
+            item = self.quick_target(hwnd, target)
+            if item is None or not item.CurrentIsEnabled or item.CurrentIsOffscreen:
+                return False
+            rect = item.CurrentBoundingRectangle
+            if rect.right <= rect.left or rect.bottom <= rect.top:
+                return False
+            point = ((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
+            if host_of(win32gui.GetAncestor(win32gui.WindowFromPoint(point), 2)) != hwnd:
+                return False
+            pattern = item.GetCurrentPattern(10000)
+            if not pattern:
+                return False
+            invoke = pattern.QueryInterface(auto.uiautomation._AutomationClient.instance().UIAutomationCore.IUIAutomationInvokePattern)
+            if self.front() != hwnd or win32gui.GetWindowText(hwnd)[:80] != title or flat(item.CurrentName).casefold() not in commands.QUICK_BUTTONS[target]:
+                return False
+        except (comtypes.COMError, OSError, win32gui.error, ValueError):
+            return False
+        if self.kit.careful or time.monotonic() - start[0] > 5 or not claim():
+            return False
+        invoke.Invoke()
+        return True
+
     def predict(self, text):
         found = commands.match(text, self.apps)
         if not found:
@@ -810,6 +858,7 @@ class PC:
         self.reach(users)
 
     def begin(self, again=False, gently=False):
+        self.routine, self.explaining = "", False
         self.plan, self.contact_hint = None, ""
         self.follow_contact = None
         self.request, self.reel, self.original = "", "", ""
@@ -1076,6 +1125,8 @@ class PC:
 
     def carry_out(self, action):
         self.check()
+        if self.explaining:
+            raise PermissionError("Answer their question about confirmations without taking action.")
         if self.only_watching and (action["do"] in TOUCHING or action["do"] == "key" and normal_combo(action["text"]).split("+")[-1] not in ("esc", "tab", "home", "end", "pageup", "pagedown")):
             raise PermissionError("They only asked to be told when something happens. Use when, and don't type or start anything")
         self.perform(action)
@@ -1706,14 +1757,17 @@ class PC:
             self.remarks.append(now)
             return
         typed = self.typed.get(top, "")
-        self.refuse(self.shield.click(name, kind, risk_of_click(name, exe_of(top), kind, bool(typed))))
+        risky = risk_of_click(name, exe_of(top), kind, bool(typed))
+        if plainly and kind == "tab" and self.routine in ("tab", "tabs") and exe_of(top) in BROWSERS and not self.kit.careful and not self.shield.tricky:
+            risky = False
+        self.refuse(self.shield.click(name, kind, risky))
         if re.fullmatch(r"(?:copy|cut)\b.{0,20}", name, re.I):
             self.shield.copied = self.place(top), name
         elif re.fullmatch(r"paste\b.{0,20}", name, re.I):
             self.weigh_paste(top)
         if self.note.inside is False and kind in ROWS | {"edit", "tab", "combobox"} and (action.get("button") or "left") == "left":
             self.note.kind = "safe"
-        if risk_of_click(name, exe_of(top), kind, bool(typed)):
+        if risky:
             if plainly and kind == "button" and SEND_BUTTON.fullmatch(name) and self.direct_send(top, spot):
                 return
             self.approve(f"Click \"{name[:80]}\" in {win32gui.GetWindowText(top)[:60]}", typed)
@@ -2596,11 +2650,30 @@ class PC:
         self.hand_back(users)
         return worked
 
+    def routine_key(self, hwnd, combo):
+        if not self.routine or self.kit.careful or self.shield.only_looking or self.shield.tricky or self.shield.blocks:
+            return False
+        exe = exe_of(hwnd)
+        if self.routine == "save" and combo == "ctrl+s" and exe in EDITORS | UNDOABLE_KEYS:
+            return True
+        if exe not in BROWSERS:
+            return False
+        if combo == "ctrl+w" and self.routine in ("tab", "tabs"):
+            if self.routine == "tab":
+                self.routine = ""
+            return True
+        if combo == "enter" and self.routine == "navigate":
+            field = self.field_name(hwnd)
+            return bool(shield.ADDRESS_BAR.search(field) or re.match(r"^search\b", field, re.I))
+        return (combo, self.routine) in {("ctrl+d", "bookmark"), ("alt+f4", "window"), ("ctrl+s", "save")}
+
     def do_key(self, action):
         hwnd = self.guard()
         if exe_of(hwnd) == PAINT and normal_combo(action["text"]) in ("ctrl+a", "ctrl+v"):
             self.tool = ""
         combo = normal_combo(action["text"])
+        if combo == "ctrl+w" and self.routine in ("tab", "tabs") and exe_of(hwnd) not in BROWSERS and self.sure:
+            raise PermissionError("No browser tab is focused.")
         codes, what = parse_keys(combo), switches.KEYS.get(combo)
         typing = len(combo) == 1 or combo == "space"
         if what in self.turned and not (typing and self.text_box()) and (what == "playing" or self.is_full() == self.turned[what]):
@@ -2609,7 +2682,7 @@ class PC:
             return
         self.shield_key(combo, hwnd)
         self.weigh_key(combo, hwnd)
-        if risk_of_keys(combo, exe_of(hwnd), win32gui.GetWindowText(hwnd)):
+        if risk_of_keys(combo, exe_of(hwnd), win32gui.GetWindowText(hwnd)) and not self.routine_key(hwnd, combo):
             if combo == "enter" and self.direct_send(hwnd):
                 return
             sending = combo.split("+")[-1] == "enter"

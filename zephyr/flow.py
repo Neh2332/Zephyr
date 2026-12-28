@@ -11,6 +11,7 @@ class Preview:
     def __init__(self, pc):
         self.pc = pc
         self.stopped = threading.Event()
+        self.attempted, self.clicked = False, ""
         self.changes, self.words, self.plan = (), "", None
 
     def observe(self):

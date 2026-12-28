@@ -78,6 +78,7 @@ class Agent:
         self.waiting, self.lining_up, self.last_reply = deque(maxlen=5), threading.RLock(), ""
         self.question, self.answered, self.reply, self.deciding = threading.Event(), threading.Event(), "", False
         self.speech_start = None
+        self.reading = ""
         self.observer = concurrent.futures.ThreadPoolExecutor(1, initializer=comtypes.CoInitialize)
         self.preview = None
         self.asking, self.testing, self.asked_at = threading.Lock(), False, 0.0
@@ -214,7 +215,7 @@ class Agent:
             self.voice = voice.Voice(lambda level: self.show("level", level))
             self.voice.talking = self.on_talking
             self.voice.partly = self.on_partly
-            self.voice.urgent = lambda text: self.busy() and not self.call and commands.stopping(text) is not None
+            self.voice.urgent = self.urgent
             self.voice.simple = lambda text: self.settings["instant"] and self.settings["language"] == "English" and not (self.busy() or self.call or self.question.is_set()) and commands.simple(commands.fix_names(text, self.pc.apps), self.pc.apps)
             self.apply(self.settings)
             apps.join(20)
@@ -623,16 +624,49 @@ class Agent:
             if not self.busy():
                 asyncio.run_coroutine_threadsafe(self.brain.get_ready(), self.loop)
 
+    def urgent(self, text):
+        if self.busy():
+            return not self.call and commands.stopping(text) is not None
+        return bool(self.preview and self.can_start() and commands.quick_button(text) and not commands.reading_aloud(text, self.reading))
+
+    def can_start(self):
+        return self.settings["instant"] and self.settings["flow"] and self.hearing and not (
+            self.off.is_set() or self.testing or self.asleep or self.call or self.question.is_set() or
+            self.settings["careful"] or self.busy() or self.waiting or self.last_reply.endswith("?"))
+
+    def click_early(self, preview, target, start):
+        def claim():
+            with self.lining_up:
+                if self.preview is not preview or preview.stopped.is_set() or not self.can_start() or commands.quick_button(preview.words, partial=True) != target:
+                    return False
+                preview.clicked = target
+                return True
+
+        try:
+            if self.pc.quick_click(target, start, claim):
+                self.ear.used()
+                note = history.Note(f"Clicking {target}", start[1], "click")
+                note.kind = "safe"
+                self.history.record(f"Click {target}", [note], f"Clicked {target}", "done")
+        except Exception:
+            logging.exception("Early click failed")
+            if preview.clicked:
+                self.show("notice", f"Couldn't verify the click on {target}")
+
     def on_partly(self, text):
-        if not (self.settings["instant"] and self.settings["flow"] and self.hearing) or self.off.is_set() or self.testing or self.call or self.question.is_set() or self.last_reply.endswith("?"):
+        if not self.can_start():
             return
         with self.lining_up:
+            if commands.reading_aloud(text, self.reading):
+                text = ""
             if self.preview:
-                self.preview.words = "" if commands.stopping(text) is not None or commands.changed_mind(text) else commands.fix_names(text, self.pc.apps)
+                preview = self.preview
+                preview.words = "" if commands.stopping(text) is not None or commands.changed_mind(text) else commands.fix_names(text, self.pc.apps)
+                if not preview.attempted and not preview.stopped.is_set() and (target := commands.quick_button(preview.words, partial=True)) and self.wanted(text):
+                    preview.attempted = True
+                    self.brain.hands.submit(self.click_early, preview, target, self.speech_start)
                 return
-            if self.settings["careful"]:
-                return
-            if self.busy() or self.waiting or commands.stopping(text) is not None or commands.changed_mind(text):
+            if not text or commands.stopping(text) is not None or commands.changed_mind(text):
                 return
             if not self.flow:
                 self.flow, self.job = Flow(self.pc, self.brain.hands), None
@@ -653,6 +687,18 @@ class Agent:
         text = self.meant_for_me(text)
         if not text:
             return
+        with self.lining_up:
+            if self.preview and self.preview.clicked:
+                clicked = self.preview.clicked
+                self.drop_preview()
+                parts = commands.clauses(text)
+                if len(parts) < 2 or commands.quick_button(parts[0]) != clicked or commands.changed_mind(text):
+                    return
+                text, other = " and then ".join(parts[1:]), ""
+            if not self.question.is_set() and commands.reading_aloud(text, self.reading):
+                self.drop_preview()
+                self.drop_flow()
+                return
         text, other = commands.fix_names(text, self.pc.apps), commands.fix_names(other, self.pc.apps)
         said = commands.plain(text)
         flow = self.flow
@@ -1147,6 +1193,8 @@ class Interface:
         if kind == "level":
             self.window.wave.feed(data) if self.agent.testing else bar.hear(data)
         elif kind == "talking":
+            if data:
+                self.agent.reading = bar.message.text() + "\n" + bar.detail.toPlainText() if bar.reply.isVisible() and not bar.questioning else ""
             bar.set_talking(data and not self.agent.testing)
         elif kind == "them":
             bar.theirs.feed(data)

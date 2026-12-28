@@ -139,7 +139,7 @@ class Voice:
     urgent = simple = staticmethod(lambda _: False)
 
     talking = staticmethod(lambda _: None)
-    partly, behind = None, False
+    partly, behind = None, 0
 
     def __init__(self, level=lambda _: None):
         self.level = level
@@ -154,7 +154,7 @@ class Voice:
         self.sharp, self.sharp_model, self.turn, self.turn_model = None, None, None, None
         self.thinker, self.judge, self.other = ThreadPoolExecutor(1), ThreadPoolExecutor(1), ""
         self.tone = None
-        self.transcribe(np.zeros(RATE * 3, np.float32))
+        self.writer.submit(self.transcribe, np.zeros(RATE * 3, np.float32)).result()
         if not missing_models((TURN,)):
             self.turn_model = transcribe_cpp.Model(str(MODELS / TURN))
             self.turn = self.turn_model.turn_session()
@@ -211,7 +211,7 @@ class Voice:
     def read_partly(self, audio):
         began = time.monotonic()
         text = self.transcribe(audio)
-        self.behind = time.monotonic() - began > HURRIED
+        self.behind = self.behind + 1 if time.monotonic() - began > HURRIED else 0
         if text and self.partly:
             self.partly(self.clean(text))
 
@@ -316,12 +316,14 @@ class Voice:
                 if chance >= 0.5:
                     spoke, quiet, early, voiced = True, 0.0, None, voiced + 1
                     if mine and voiced == SURE:
+                        self.behind = 0
                         self.talking(True)
                 elif chance < 0.35:
                     quiet += 512 / RATE
             if mine and spoke and quiet >= HEAD_START and not early:
                 early = self.start_reading(np.concatenate(chunks))
-            if mine and self.partly and not self.foreign and not self.behind and voiced >= SURE and quiet < 0.1 and parted + PARTLY <= total < PARTLY_UNTIL and (not part or part.done()):
+            interval = 0.24 if total < 1.8 else PARTLY
+            if mine and self.partly and not self.foreign and self.behind < 2 and voiced >= SURE and quiet < 0.1 and parted + interval <= total < PARTLY_UNTIL and (not part or part.done()):
                 part, parted = self.writer.submit(self.read_partly, np.concatenate(chunks)), total
             if spoke and (self.enough(early, quiet, self.silence) if mine else quiet >= silence):
                 break

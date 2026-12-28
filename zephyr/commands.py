@@ -128,6 +128,82 @@ def plain(text):
         said = shorter
 
 
+QUICK_BUTTONS = {
+    "cancel": ("cancel", "cancel autoplay", "cancel auto play", "cancel next video"),
+    "skip ad": ("skip ad", "skip ads", "skip advertisement"),
+    "skip intro": ("skip intro",),
+    "skip recap": ("skip recap",),
+    "skip": ("skip", "skip ad", "skip ads", "skip intro", "skip recap"),
+    "dismiss": ("dismiss", "dismiss notification"),
+    "not now": ("not now", "maybe later"),
+    "pause": ("pause", "pause video", "pause playback"),
+    "mute": ("mute", "mute video", "mute audio"),
+    "close popup": ("close popup", "close pop up", "close notification"),
+}
+
+
+def quick_button(text, partial=False):
+    said = re.sub(r"\bnot now\b", "maybe later", called(text) or text, flags=re.I)
+    if re.search(r"\b(?:maybe(?! later)|unless|instead|don't|not yet)\b", said, re.I):
+        return ""
+    said = plain(FILLER.sub("", plain(said)))
+    if partial:
+        said = re.sub(r" on (?:the |this )?(?:new|next)$", "", said)
+    said = re.sub(r"\bskip (?:the )?adds?\b", "skip ad", said)
+    said = re.sub(r"\bskip the (ad|ads|intro|recap)\b", r"skip \1", said)
+    found = re.fullmatch(r"(?:(?:click|press|tap|hit) (?:on )?(?:the )?)?(.+?)(?: button)?(?: (?:on|for) (?:the |this )?(?:new |next )?(?:video|ad|popup|notification)(?: playing)?)?", said)
+    if not found:
+        return ""
+    name = found[1]
+    if not re.match(r"(?:click|press|tap|hit) ", said) and name not in ("skip ad", "skip ads", "skip intro", "skip recap", "cancel autoplay"):
+        return ""
+    if name in QUICK_BUTTONS:
+        return name
+    return next((key for key, labels in QUICK_BUTTONS.items() if name in labels), "")
+
+
+def reading_aloud(text, answer):
+    if not answer or called(text) is not None:
+        return False
+    words = re.findall(r"\w+", text.casefold())
+    shown = re.findall(r"\w+", answer.casefold())
+    if not words or len(words) == 1 and len(words[0]) < 4:
+        return False
+    if " " + " ".join(words) + " " in " " + " ".join(shown) + " ":
+        return True
+    if len(words) < 5:
+        return False
+    match = SequenceMatcher(None, words, shown, autojunk=False)
+    return sum(block.size for block in match.get_matching_blocks()) >= 0.85 * len(words)
+
+
+def permission_question(text):
+    said = plain(FILLER.sub("", plain(text)))
+    return bool(re.match(r"(?:when .+ )?why (?:are|do|did|would|must) you\b", said) and re.search(r"\b(?:ask|asking|permission|confirmation|confirm|prompt|prompting)\b", said))
+
+
+def routine(text):
+    if re.search(r"\b(?:maybe|perhaps|don['’]?t|do not|should I|what if)\b", text, re.I):
+        return ""
+    said = plain(FILLER.sub("", plain(text)))
+    if re.search(r"\b(?:don't|don’t|dont|not|never|unless|wait|instead|cancel|why|before|if)\b", said):
+        return ""
+    if re.match(r"(?:go (?:ahead and )?)?(?:close(?: out)?|delete|remove|shut|get rid of|exit) ", said):
+        if re.search(r"\btabs\b", said):
+            return "tabs"
+        if re.search(r"\btab\b", said) or re.fullmatch(r"(?:close|delete|remove|get rid of) (?:(?:this|that|the) )?one(?: on the (?:left|right)(?: side)?)?", said):
+            return "tab"
+        if re.search(r"\b(?:window|browser)\b", said):
+            return "window"
+    if re.match(r"(?:bookmark|add .+ to (?:my )?(?:bookmarks|favorites))\b", said):
+        return "bookmark"
+    if re.match(r"save\b", said):
+        return "save"
+    if re.match(r"(?:search|find|look up|google|go to|navigate to|open|visit)\b", said):
+        return "navigate"
+    return ""
+
+
 def short_name(app):
     return re.sub(r"\s*\(.*?\)|\s+private browsing$|\s+v?\d+(?:\.\d+)+$", "", app, flags=re.I).strip() or app
 
@@ -190,7 +266,7 @@ def meant(text):
         return "request"
     if musing(text):
         return "talk"
-    if ORDER.match(bare) or QUESTION.match(bare) and not SELF.search(bare) or resuming(text) or kit.spoken(text):
+    if ORDER.match(bare) or QUESTION.match(bare) and not SELF.search(bare) or resuming(text) or kit.spoken(text) or routine(text) in ("tab", "tabs", "bookmark"):
         return "request"
     return "maybe"
 

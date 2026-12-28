@@ -15,7 +15,6 @@ from store import save_settings
 from ui import ACCENT, BRIGHT, FLOATING, FONT, ON_ACCENT, THEMES, bring_forward, icon
 
 WIDTH, SHADOW, RADIUS, TALL, DOWN = 540, 28, 26, 52, 12
-LINGER = 2.5
 INSIDE = WIDTH - 44
 SMALL, LONG = 58, 220
 
@@ -165,7 +164,6 @@ class Bar(QWidget):
         self.note_timer = QTimer(self, singleShot=True, interval=12000, timeout=lambda: (self.note.hide(), self.settle()))
         self.reply_timer = QTimer(self, singleShot=True, interval=9000, timeout=self.fold)
         self.clock = QTimer(self, interval=1000, timeout=self.tell_time)
-        self.shrinking = QTimer(self, singleShot=True, timeout=self.shrink)
         self.shine = QTimer(self, interval=33, timerType=Qt.PreciseTimer, timeout=self.update)
         self.restyle()
         self.set_state("starting", "Starting")
@@ -466,7 +464,7 @@ class Bar(QWidget):
         if self.away:
             return
         self.away, self.keep_until = True, 0.0
-        for timer in (self.reply_timer, self.note_timer, self.shrinking):
+        for timer in (self.reply_timer, self.note_timer):
             timer.stop()
         if self.isVisible() and lively():
             body = self.shape().translated(QPointF(self.pos())).toRect()
@@ -520,14 +518,12 @@ class Bar(QWidget):
             self.long.clear()
         if self.compact:
             self.set_compact(True)
-        elif on and self.reply.isVisible() and self.message.text():
-            self.shrinking.start(round(1000 * max(LINGER, self.read_by - time.monotonic())))
-        elif on:
-            self.shrink()
-
-    def shrink(self):
-        if self.talking and not self.compact and self.can_shrink():
-            self.reply.hide()
+        elif self.reply.isVisible() and self.message.text():
+            if on:
+                self.reply_timer.stop()
+            else:
+                self.reply_timer.start()
+        elif on and self.can_shrink():
             self.set_compact(True)
 
     def can_shrink(self):
@@ -537,7 +533,7 @@ class Bar(QWidget):
     def fold(self):
         if self.away:
             return
-        if self.underMouse() or self.isActiveWindow() or self.note.isVisible() or time.monotonic() < self.keep_until:
+        if self.talking or self.underMouse() or self.isActiveWindow() or self.note.isVisible() or time.monotonic() < self.keep_until:
             self.reply_timer.start()
         elif self.state == "ready" and not self.questioning and not self.alarms:
             self.reply.hide()
@@ -552,8 +548,8 @@ class Bar(QWidget):
         self.keep_until = time.monotonic() + (min(75, max(14, len(text.split()) * 0.7)) if text else 0)
 
     def say(self, text, heard=None, choices=(), detail=""):
-        self.keep_until, self.read_by = 0.0, time.monotonic() + min(8, max(4, len(text.split()) * 0.3))
-        self.shrinking.stop()
+        self.keep_until = time.monotonic() + min(90, len(text.split()) * 0.55) if len(text.split()) > 16 else 0.0
+        self.read_by = time.monotonic() + min(8, max(4, len(text.split()) * 0.3))
         while self.choices.count():
             old = self.choices.takeAt(0).widget()
             old.hide()

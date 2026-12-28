@@ -683,7 +683,7 @@ class SettingsWindow(QWidget):
         self.row(column, "Start with Windows", "Zephyr waits in the tray after you sign in." if store.launch_command() else "Available in the installed app.", self.start_switch)
         self.row(column, "Instant commands", "Undo, scroll, volume, opening an app by name and similar requests run at once and use no tokens.", self.switch("Instant commands", "instant"))
         self.row(column, "Live context", "Track changes to the active window, selection and focus while you speak. Only relevant hints go to Claude. Off in Careful mode.", self.switch("Live context", "live_context"))
-        self.row(column, "Start while I'm talking", "With Live context, prepare likely targets and wait for your final words. Without it, reversible steps like opening apps can start early.", self.switch("Start while I'm talking", "flow"))
+        self.row(column, "Start while I'm talking", "With Live context, click a single matching button like Cancel, Skip Ad or Dismiss as you speak. Without it, reversible steps like opening apps can start early.", self.switch("Start while I'm talking", "flow"))
         self.row(column, "Email and calendar", "Where drafts open. Zephyr fills them in and you send them.", self.choices("Email and calendar", "mail", store.CHOICES["mail"]))
         self.update_button = self.button("Check", self.agent.update)
         self.update_button.setEnabled(updates.installed())

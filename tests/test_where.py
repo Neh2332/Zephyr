@@ -1,3 +1,4 @@
+import asyncio
 import time
 from types import SimpleNamespace
 
@@ -32,6 +33,136 @@ def test_open_windows_are_listed_with_the_app_they_belong_to(hands):
     assert hands.windows_named("T3 Code: Garden / watering plan") == hands.windows_named("T3 Code") == hands.windows_named("watering plan") == [2]
     hands.hwnd = 2
     assert hands.others()[0] == "Reports - Helium"
+
+
+def test_short_spoken_button_request_finishes_locally(hands):
+    mind = brain.Brain(hands, lambda *_: None, lambda *_: None)
+    hands.speech_start = time.monotonic(), 1, OPEN[1][1], (0, 0)
+    hands.shield.begin("Click cancel")
+    hands.quick_click = lambda target, start, claim: target == "cancel" and start == hands.speech_start and claim()
+    assert asyncio.run(mind.answer("Click cancel")) == "Clicked cancel"
+    assert hands.journal[-1].kind == "safe" and "cancel" in hands.journal[-1].what
+
+
+def test_no_early_click_on_a_stale_hidden_or_unrelated_target(hands, monkeypatch):
+    hands.front = lambda: 1
+    hands.foreign = lambda _: True
+    item = SimpleNamespace(CurrentIsEnabled=True, CurrentIsOffscreen=False, CurrentName="Cancel",
+                           CurrentBoundingRectangle=SimpleNamespace(left=1, top=2, right=20, bottom=30))
+    hands.quick_target = lambda *_: item
+    monkeypatch.setattr(pc.win32gui, "WindowFromPoint", lambda _: 2)
+    monkeypatch.setattr(pc.win32gui, "GetAncestor", lambda hwnd, _: hwnd)
+    monkeypatch.setattr(pc, "host_of", lambda hwnd: hwnd)
+    for age, hwnd, title in [(0, 1, OPEN[1][1]), (0, 2, "Other"), (0, 1, "Payment"), (10, 1, "Old")]:
+        start = time.monotonic() - age, hwnd, title, (0, 0)
+        assert not hands.quick_click("cancel", start, lambda: pytest.fail("Should not claim this click"))
+
+
+@pytest.fixture
+def routine(hands):
+    hands.keys, hands.prompts = [], []
+    hands.guard = lambda: hands.hwnd
+    hands.follow = lambda: None
+    hands.pause = lambda _: None
+    hands.press = lambda codes: hands.keys.append(codes)
+    hands.confirm = lambda what, detail: hands.prompts.append(what) or False
+
+    def start(words):
+        hands.routine = pc.commands.routine(words)
+        hands.shield.begin(words)
+        return hands
+
+    return start
+
+
+@pytest.mark.parametrize("words", ["Delete the SoundCloud tab", "Yeah, just close the tab on my left", "Can you close the one on the left side?", "Remove that tab"])
+def test_requested_browser_close_skips_prompt_and_retains_undo(routine, words):
+    hands = routine(words)
+    assert pc.commands.meant(words) == "request"
+    hands.carry_out(pc.parse_step("key ctrl+w"))
+    assert hands.keys == [[17, 87]] and not hands.prompts
+    assert hands.note.kind == "sure" and hands.note.back
+    assert not hands.routine
+
+
+def test_bulk_tab_close_does_not_repeat_prompts(routine):
+    hands = routine("Close all the tabs on the right")
+    for _ in range(3):
+        hands.carry_out(pc.parse_step("key ctrl+w"))
+    assert len(hands.keys) == 3 and not hands.prompts
+    hands.alive = lambda _: True
+    hands.begin(again=True)
+    assert not hands.routine
+
+
+def test_a_browser_tab_title_is_not_an_action_button(routine, monkeypatch):
+    hands = routine("Close the Order tab")
+    hands.target = lambda _: ((5, 5), object(), "tab", "Order")
+    hands.window_at = lambda _: (1, 1)
+    hands.front = lambda: 1
+    hands.hand_back = lambda _: None
+    hands.travel = lambda _: 0
+    hands.use = lambda item, kind, count: True
+    monkeypatch.setattr(pc, "is_page", lambda _: False)
+    hands.carry_out({"do": "click", "id": 1})
+    assert not hands.prompts
+    hands.target = lambda _: ((5, 5), object(), "button", "Order")
+    with pytest.raises(PermissionError):
+        hands.carry_out({"do": "click", "id": 2})
+    assert len(hands.prompts) == 1
+
+
+def test_delete_current_tab_runs_locally_from_a_direct_request(hands, routine, monkeypatch, tmp_path):
+    hands.front = lambda: 1
+    hands.begin = lambda *_: None
+    hands.routine = ""
+    monkeypatch.setattr(brain, "exe_of", pc.exe_of)
+    mind = brain.Brain(hands, lambda *_: None, None, tmp_path)
+    async def unexpected(*args, **kwargs):
+        pytest.fail("A simple close shouldn't need a model call")
+    mind.think = unexpected
+    result = asyncio.run(mind.run("Delete this tab", job=SimpleNamespace(direct=True)))
+    assert result == "Closed the tab" and hands.keys == [[17, 87]] and not hands.prompts
+
+
+@pytest.mark.parametrize("request_text,shortcut", [("Save this page", "ctrl+s"), ("Bookmark this page", "ctrl+d"), ("Close the browser window", "alt+f4")])
+def test_matching_routine_actions_skip_confirmation(routine, request_text, shortcut):
+    hands = routine(request_text)
+    hands.carry_out(pc.parse_step("key " + shortcut))
+    assert hands.keys == [pc.parse_keys(shortcut)] and not hands.prompts
+
+
+def test_requested_search_enter_is_not_a_message(routine):
+    hands = routine("Search for music on Instagram")
+    hands.open[1] = ("chrome.exe", "Instagram")
+    hands.field_name = lambda _: "Search"
+    hands.carry_out(pc.parse_step("key enter"))
+    assert hands.keys == [[13]] and not hands.prompts
+    hands.field_name = lambda _: "Message @Dana"
+    assert not hands.routine_key(1, "enter")
+
+
+@pytest.mark.parametrize("condition", ["careful", "tricky", "different app", "different action", "negated"])
+def test_tab_permission_cannot_authorize_an_unrelated_action(routine, condition):
+    hands = routine("Don't close the tab" if condition == "negated" else "Close the second tab")
+    hands.kit.careful = condition == "careful"
+    hands.shield.tricky = condition == "tricky"
+    if condition == "different app":
+        hands.hwnd = 4
+    with pytest.raises(PermissionError):
+        hands.carry_out(pc.parse_step("key delete" if condition == "different action" else "key ctrl+w"))
+    assert hands.prompts and not hands.keys
+
+
+def test_complaining_about_prompts_does_not_close_a_tab(routine):
+    words = "Yeah, when I'm telling you to close tabs, why are you asking me?"
+    hands = routine(words)
+    hands.explaining = pc.commands.permission_question(words)
+    assert not hands.routine
+    for step in ("click 1", "key ctrl+w"):
+        with pytest.raises(PermissionError, match="without taking action"):
+            hands.carry_out(pc.parse_step(step))
+    assert not hands.keys and not hands.prompts
 
 
 def test_context_follows_pointer_and_selection_without_copying_drafts(hands):

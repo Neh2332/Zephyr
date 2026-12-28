@@ -12,7 +12,7 @@ import commands
 import history
 import shield
 import store
-from flow import Flow
+from flow import Flow, Preview
 from voice import Voice
 
 APPS = {"Notepad": "n", "Calculator": "c", "Paint": "p", "Word": "w"}
@@ -208,6 +208,85 @@ def settle(agent):
     agent.brain.hands.submit(lambda: None).result()
 
 
+@pytest.mark.parametrize("words, target", [
+    ("Click cancel on the new video playing", "cancel"), ("press the skip intro button", "skip intro"),
+    ("Skip ad", "skip ad"), ("Zephyr, click cancel.", "cancel"), ("Hit not now", "not now"),
+    ("click skip add", "skip ad"), ("skip the intro", "skip intro"),
+    ("click cancel subscription", ""), ("don't click cancel", ""), ("should I click cancel?", ""),
+    ("click send", ""), ("cancel", ""), ("click confirm", ""), ("maybe click dismiss", ""),
+])
+def test_quick_button_requires_a_clear_low_risk_request(words, target):
+    assert commands.quick_button(words) == target
+
+
+@pytest.fixture
+def speaking(agent):
+    agent.preview = Preview(agent.pc)
+    agent.speech_start = time.monotonic(), 1, "Video", (0, 0)
+    agent.history = history.History(saved=False)
+    agent.clicked = []
+
+    def click(target, start, claim):
+        if claim():
+            agent.clicked.append(target)
+            return True
+        return False
+
+    agent.pc.quick_click = click
+    return agent
+
+
+def test_one_partial_click_even_when_the_final_words_add_detail(speaking):
+    speaking.on_partly("Click cancel on the new")
+    speaking.on_partly("Click cancel on the new video")
+    settle(speaking)
+    assert speaking.clicked == ["cancel"]
+    speaking.on_talking(False)
+    speaking.on_speech("Click cancel on the new video playing.")
+    assert not speaking.began and len(speaking.history.items) == 1
+
+
+def test_follow_up_after_an_early_click(speaking):
+    speaking.on_partly("Click cancel")
+    settle(speaking)
+    speaking.on_speech("Click cancel and then open Notepad")
+    assert speaking.began == [("open Notepad", False)]
+
+
+def test_a_changed_partial_cancels_pending_click(speaking):
+    with speaking.lining_up:
+        speaking.on_partly("Click cancel")
+        speaking.on_partly("Click cancel subscription")
+    settle(speaking)
+    assert not speaking.clicked
+
+
+def test_reading_the_reply_does_not_run_its_instructions(speaking):
+    speaking.reading = "Click Cancel to prevent the next video from starting."
+    speaking.on_partly("Click cancel")
+    settle(speaking)
+    speaking.on_speech("Click cancel to prevent the next video from playing.")
+    assert not speaking.began and not speaking.clicked
+    assert not commands.reading_aloud("Zephyr, click cancel", speaking.reading)
+
+
+def test_quick_click_miss_passes_to_normal_handling(speaking):
+    speaking.pc.quick_click = lambda *_: False
+    assert speaking.urgent("click cancel")
+    speaking.on_partly("Click cancel")
+    settle(speaking)
+    speaking.on_speech("Click cancel")
+    assert speaking.began == [("Click cancel", False)]
+
+
+@pytest.mark.parametrize("option", ["instant", "flow", "careful"])
+def test_quick_click_obeys_settings(speaking, option):
+    speaking.settings[option] = option == "careful"
+    speaking.on_partly("Click cancel")
+    settle(speaking)
+    assert not speaking.clicked and not speaking.urgent("click cancel")
+
+
 def test_an_early_start_is_carried_on(agent):
     for _ in range(2):
         agent.on_partly("Open Notepad and then write")
@@ -282,4 +361,4 @@ def test_nobody_listening_means_no_extra_reading():
 
 def test_a_slow_pc_stops_reading_early(monkeypatch):
     monkeypatch.setattr("voice.HURRIED", 0.01)
-    assert len(listened([(0.9, 200), (0.0, 60)], slow=0.03)[1]) == 1
+    assert len(listened([(0.9, 200), (0.0, 60)], slow=0.03)[1]) == 2

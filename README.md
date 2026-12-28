@@ -27,12 +27,14 @@ Tap **Right Ctrl** and talk. An orange pointer opens apps, clicks and types whil
 - **Finishes the job.** Ask it to fill in a long form and it keeps going to the last field.
 - **Hears you properly.** Two speech models listen together, and Claude uses the context to fix a misheard word.
 - **Knows when you mean it.** It tells a request from talk with other people, on your PC and without tokens. Start with "Zephyr" when you want to be sure.
-- **Prepares while you speak.** With Live context on, Zephyr looks for matching windows and tabs during speech. It waits for your final words before acting. If the request changes, the prediction is discarded.
+- **Prepares while you speak.** With Live context on, Zephyr looks for matching windows and tabs during speech. With instant commands and Start while I'm talking enabled, it can also click a single visible Cancel, Skip, Dismiss, Not Now, Pause, Mute or Close Popup button before you finish speaking. The app must expose the button to Windows accessibility. Turn off Start while I'm talking to wait for the full request.
+- **Read replies aloud.** Talking pauses the reply timer. Zephyr ignores speech that matches the visible answer. Say “Zephyr” first to give a command that appears in the answer.
 - **Stays out of the way.** While you talk you see a small sound wave, never your words. The box opens when Zephyr is working or has something to say.
 - **Takes corrections.** Say "no, the other one" while it works and it changes course.
 - **Can take things back.** Say "undo what you just did", or use the History page.
 - **Guards against tricks.** Pages can hide orders for an AI. A guard on your PC checks every step against what you asked and blocks many of these tricks, but not all. See [the guard](#the-guard).
 - **Asks before it matters.** Deleting and buying still need approval. You can opt into Direct sends for individual chat messages and Instagram Reels.
+- **Routine actions run directly.** Ask Zephyr to close browser tabs, bookmark a page, search or save a document without approving every shortcut. Careful mode keeps the confirmation prompts. A website or app may still ask about unsaved work.
 - **Reads pictures itself.** In games, drawings and other windows with no list of buttons, it finds words and shapes on your PC.
 - **Uses few tokens.** Many everyday requests never reach Claude, and pictures show only the part that matters.
 
