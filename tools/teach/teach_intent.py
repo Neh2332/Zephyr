@@ -4,6 +4,7 @@ import io
 import json
 import random
 import re
+import struct
 import sys
 import tarfile
 import urllib.request
@@ -13,9 +14,6 @@ from pathlib import Path
 import numpy as np
 import scipy.sparse as sparse
 from sklearn.linear_model import LogisticRegression
-
-HERE = Path(__file__).parent
-sys.path[:0] = [str(HERE), str(HERE.parent / "zephyr")]
 
 import phrases
 from intent import SIZE, WEIGHTS, Intent, flat, parts, traits
@@ -122,7 +120,7 @@ def main():
     for name, group in (("Questions kept", held), ("Phone talk stopped", phone_calls(folder))):
         scores = np.array([taught.score(line) for line in group])
         print(name, *(f"{cut}: {(scores > cut).mean() if 'kept' in name else (scores <= cut).mean():.1%}" for cut in (-4, -2.5, -1.5)))
-    np.savez_compressed(WEIGHTS, weights=weights, bias=bias)
+    WEIGHTS.write_bytes(struct.pack("<f", bias) + weights.astype("<f2").tobytes())
     print("Learned from", len(lines), "lines")
 
 
