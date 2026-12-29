@@ -1,0 +1,7 @@
+{
+  "uuid": "zephyr@zephyr-agent",
+  "name": "Zephyr",
+  "description": "Lets the Zephyr voice agent see and use your windows on Wayland",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "version": 1
+}
