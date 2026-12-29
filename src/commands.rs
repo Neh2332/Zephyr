@@ -444,6 +444,11 @@ pub fn web(said: &str) -> Option<Found> {
     steps(vec![format!("open https://{address}{}", if browser.is_empty() { String::new() } else { format!(" in {browser}") })], reply)
 }
 
+pub fn sends(text: &str) -> bool {
+    let parts = rx!(r"[.,?!;:]+(?:\s+|$)").split(text).into_iter().map(plain).filter(|part| !part.is_empty() && !NOISE.contains(&part.as_str())).collect::<Vec<_>>();
+    SEND.is(&plain(text)) || !parts.is_empty() && parts.iter().all(|part| SEND.is(part) || NAG.is(part))
+}
+
 pub fn clauses(text: &str) -> Vec<String> {
     let (mut parts, mut at) = (Vec::new(), 0);
     for join in JOIN.each(text) {
@@ -518,8 +523,10 @@ pub fn matching(text: &str, apps: &[String], now: NaiveDateTime) -> Option<Found
     if let Some(place) = TO_SPOT.full(&shorter).filter(|spot| ME.contains(&spot.name("what"))).and_then(|spot| spot_of(spot.name("spot"))) {
         return found(Order::Place(place), "Moved");
     }
-    let table: [(&Re, Order, &str); 12] = [
-        (&SEND, Order::Steps(vec!["send".into()]), "Sent"),
+    if sends(text) {
+        return steps(vec!["send".into()], "Sent");
+    }
+    let table: [(&Re, Order, &str); 11] = [
         (&CALL_ON, Order::Call(true), "Call mode is on"),
         (&CALL_OFF, Order::Call(false), "Call ended"),
         (&MIND_ON, Order::Mind(true), "Masterminding is on"),
@@ -532,7 +539,7 @@ pub fn matching(text: &str, apps: &[String], now: NaiveDateTime) -> Option<Found
         (&LEFT, Order::Left, ""),
         (&UPDATE, Order::GetUpdate, "Checking for a new version"),
     ];
-    let (early, late) = table.split_at(10);
+    let (early, late) = table.split_at(9);
     if let Some((_, order, reply)) = early.iter().find(|(shape, order, _)| shape.is(&said) && (*order != Order::Mind(false) || MINDS.found(&said))) {
         return found(order.clone(), *reply);
     }

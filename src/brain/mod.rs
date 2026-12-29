@@ -36,6 +36,7 @@ pub use pure::*;
 
 pub const MODEL: &str = "claude-haiku-5-5";
 const EFFORT: &str = "low";
+const DEEP: &str = "high";
 
 pub type Questioner = Arc<dyn Fn(&str, &[String]) -> String + Send + Sync>;
 pub type Past = Arc<Mutex<History<Pc>>>;
@@ -226,6 +227,8 @@ pub struct Brain {
     ahead: Vec<String>,
     already: String,
     unfinished: Vec<String>,
+    deep: bool,
+    stumbles: usize,
 }
 
 type Told = (Value, bool);
@@ -275,6 +278,8 @@ impl Brain {
             ahead: Vec::new(),
             already: String::new(),
             unfinished: Vec::new(),
+            deep: false,
+            stumbles: 0,
         }
     }
 
@@ -375,8 +380,13 @@ impl Brain {
     }
 
     fn act(&mut self, steps: &[String], say: &str) -> Res<(Reply, bool)> {
-        let (mut reply, mut worked) = self.pc.run(steps)?;
-        let looking = steps.is_empty() || steps.iter().any(|step| matches!(step.split_whitespace().next(), Some("shot" | "find" | "read"))) || self.pc.kit.reading(steps);
+        let ran = self.pc.run(steps);
+        if !matches!(&ran, Ok((_, true)) | Err(Fault::Stopped)) {
+            self.stumbles += 1;
+            self.think_hard(self.deep || self.stumbles > 1);
+        }
+        let (mut reply, mut worked) = ran?;
+        let looking = steps.is_empty() || steps.iter().any(|step| matches!(step.split_whitespace().next(), Some("shot" | "find" | "read" | "watch"))) || self.pc.kit.reading(steps);
         if looking || self.only_opened(steps) {
             worked = false;
         }
@@ -384,10 +394,28 @@ impl Brain {
             let (kind, request) = (self.later.clone(), self.request.clone());
             reply = self.add_shot(reply, &kind, &request)?;
         }
+        if reply.picture.is_none() && !(worked && !say.is_empty()) && self.pc.plays(self.pc.window()) {
+            let request = self.request.clone();
+            reply.text = [vec!["The game now:".to_string()], self.pc.remarks.clone()].concat().join("\n");
+            reply = self.add_shot(reply, "window", &request)?;
+        }
+        if self.pc.plays(self.pc.window()) && self.hinted.insert("keys".into()) {
+            reply.text = format!("{}\n{BY_KEYS}", reply.text);
+        }
         if reply.picture.is_some() {
             self.later.clear();
         }
         Ok((reply, worked))
+    }
+
+    fn think_hard(&mut self, yes: bool) {
+        if yes == self.deep {
+            return;
+        }
+        if let Some(wire) = self.halter.live.lock().unwrap().as_ref() {
+            wire.effort(if yes { DEEP } else { EFFORT });
+            self.deep = yes;
+        }
     }
 
     fn add_shot(&mut self, reply: Reply, kind: &str, request: &str) -> Res<Reply> {
@@ -500,6 +528,7 @@ impl Brain {
         *self.halter.live.lock().unwrap() = Some(client.wire.clone());
         self.client = Some(client);
         (self.context, self.hinted) = (0, HashSet::new());
+        self.deep = false;
         self.pc.forget();
         self.pc.shield.forget();
         if let Some(old) = old {
@@ -542,6 +571,12 @@ impl Brain {
             }
         }
         let reply = self.pc.look("", "", "")?;
+        if MOTION.found(request) && !self.link.careful() && !self.pc.names_other_app(request) {
+            self.later.clear();
+            if let Ok(film) = self.pc.film(WATCHED) {
+                return Ok(Reply { text: [reply.text, film.text].join("\n"), picture: film.picture });
+            }
+        }
         let mut shot = which_shot(request, self.pc.listed, self.always_shot, self.pc.os.monitors().len());
         (self.later, self.began_in) = (String::new(), self.pc.window());
         if !shot.is_empty() && !self.always_shot && self.pc.names_other_app(request) {
@@ -719,11 +754,11 @@ impl Brain {
             if !pending.is_empty() {
                 telling += &fill(WAITED, &[cut(&pending, 300)]);
             }
-            return self.think(&format!("{whole} {request}"), "", &telling, "");
+            return self.pursue(&format!("{whole} {request}"), "", &telling);
         }
         if !self.unfinished.is_empty() && commands::matching(request, &apps, alerts::now()).is_none() {
             let telling = fill(RESUME, &[request, &self.unfinished.join("; ")]);
-            return self.think(request, "", &telling, "");
+            return self.pursue(request, "", &telling);
         }
         let target = commands::quick_button(request, false);
         if self.use_instant && !self.link.careful() && self.pc.speech_start.is_some() && !target.is_empty() && !(self.pc.shield.tricky || self.pc.shield.only_looking() || self.pc.shield.blocks > 0) {
@@ -737,7 +772,27 @@ impl Brain {
         if quick.is_empty() && !other.is_empty() && self.plainly(other) {
             quick = self.instant(other)?;
         }
-        if quick.is_empty() { self.think(request, other, "", "") } else { Ok(quick) }
+        if quick.is_empty() { self.pursue(request, other, "") } else { Ok(quick) }
+    }
+
+    fn is_goal(&self, request: &str) -> bool {
+        GOAL.found(request) || self.pc.plays(self.pc.window()) && GAME_GOAL.found(request) && !commands::permission_question(request)
+    }
+
+    fn pursue(&mut self, request: &str, other: &str, telling: &str) -> Res<String> {
+        let mut goal = self.is_goal(request);
+        let mut said = self.think(request, other, telling, "")?;
+        let end = clock() + LONGEST;
+        for _ in 0..PUSHES {
+            goal |= self.is_goal(request);
+            if !goal || ENDED.starts(&said) || !self.blocked.is_empty() || self.pc.shared.stop.is_set() || clock() > end {
+                break;
+            }
+            let steps = self.did();
+            let telling = fill(GO_ON, &[request, cut(&said, 600), &steps[steps.len().saturating_sub(20)..].join("; ")]);
+            said = self.think(request, "", &telling, "")?;
+        }
+        Ok(if goal { ENDED.sub("", &said) } else { said })
     }
 
     fn carry_on(&mut self, request: &str, other: &str, done: &[(String, Vec<String>)]) -> Res<String> {
@@ -789,6 +844,8 @@ impl Brain {
             screen => screen?,
         };
         let content = self.message(request, screen, renewed, other, telling);
+        self.stumbles = 0;
+        self.think_hard(HARD.found(request));
         let Some(client) = self.client.take() else { return wrong("Claude isn't connected") };
         let talked = client.query(content).and_then(|()| self.follow(&client, started));
         self.client = Some(client);
@@ -920,8 +977,15 @@ impl Brain {
         }
         let tools = kit::hint(request);
         aside.push(tools.clone());
-        if crate::minecraft::about(&self.pc, request) {
+        if crate::minecraft::about_sound(&self.pc, request) {
+            aside.push(crate::minecraft::SOUND_HINT.into());
+        } else if crate::minecraft::about(&self.pc, request) {
             aside.push(crate::minecraft::HINT.into());
+        } else if self.pc.plays(self.pc.window()) && self.hinted.insert("keys".into()) {
+            aside.push(BY_KEYS.into());
+        }
+        if self.is_goal(request) {
+            aside.push(ROUTE.into());
         }
         if telling.is_empty() {
             let place = self.pc.goes_to(request);

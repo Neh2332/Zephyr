@@ -179,6 +179,33 @@ fn parse_react(words: &[&str]) -> Res<Step> {
     Ok(step("react", joined(spot, json!({ "cue": cue, "text": if by_key { words[3] } else { "" }, "count": whole(words, if by_key { 4 } else { 3 }).unwrap_or(1) }))))
 }
 
+fn parse_track(words: &[&str]) -> Res<Step> {
+    let how = || wrong("Write it like: track any 400,560 left right, or track 300,200 400,560 mouse. First what to follow (any is whatever moves), then what you steer, then mouse or its two keys, then the seconds");
+    let low: Vec<String> = words.iter().map(|word| word.to_lowercase()).collect();
+    let is_spot = |word: &String| word.bytes().any(|byte| byte.is_ascii_digit());
+    let mut made = step("track", if low[0] == "any" { json!({}) } else { Value::Object(parse_spot(words[0])?) });
+    let mut at = 1;
+    if low.get(at).is_some_and(is_spot) {
+        made.extend(towards(parse_spot(words[at])?));
+        at += 1;
+    }
+    match low.get(at).map(String::as_str) {
+        Some("mouse") => at += 1,
+        Some(first) if PAIRS.iter().any(|pair| pair[0] == first && low.get(at + 1).is_some_and(|next| next == pair[1])) => {
+            if made.keys().all(|key| !key.starts_with("to_")) {
+                return how();
+            }
+            made.insert("keys".into(), json!([low[at], low[at + 1]]));
+            at += 2;
+        }
+        _ => return how(),
+    }
+    if let Some(seconds) = low.get(at) {
+        made.insert("amount".into(), json!(amount(seconds)?));
+    }
+    Ok(made)
+}
+
 pub fn parse_step(line: &str, now: chrono::NaiveDateTime) -> Res<Step> {
     if line.get(..5).is_some_and(|start| start.eq_ignore_ascii_case("type ")) {
         let text = &line[5..];
@@ -258,6 +285,27 @@ pub fn parse_step(line: &str, now: chrono::NaiveDateTime) -> Res<Step> {
         "maze" if words.len() == 2 => {
             let mut made = step("maze", Value::Object(parse_spot(words[0])?));
             made.extend(towards(parse_spot(words[1])?));
+            made
+        }
+        "watch" => step("watch", json!({ "amount": words.first().map_or(Ok(8.0), |word| amount(word))? })),
+        "track" if words.len() > 1 => parse_track(&words)?,
+        "hold" if !words.is_empty() => {
+            for name in words[0].split('+').filter(|name| !["click", "rightclick"].contains(name)) {
+                parse_keys(name)?;
+            }
+            step("hold", json!({ "text": words[0].to_lowercase(), "amount": words.get(1).map_or(Ok(1.0), |word| amount(word))? }))
+        }
+        "turn" if words.len() == 1 && words[0].contains(',') => step("turn", Value::Object(parse_spot(words[0])?)),
+        "turn" if words.len() == 2 => {
+            let (Ok(right), Ok(down)) = (words[0].parse::<i32>(), words[1].parse::<i32>()) else { return wrong("Write it like: turn 600 0, how far right (minus is left) then how far down (minus is up)") };
+            step("turn", json!({ "right": right, "down": down }))
+        }
+        "sketch" if rest.contains('<') => {
+            let (spots, svg) = rest.split_at(rest.find('<').unwrap_or(0));
+            let spots = rx!(r"(\d)\s*,\s*(-?\d)").swap(spots, |found| format!("{},{}", found.at(1), found.at(2)));
+            let [one, other] = spots.split_whitespace().collect::<Vec<_>>()[..] else { return wrong("Write it like: sketch 100,80 600,400 <svg>...</svg>, with two opposite corners of the space") };
+            let mut made = step("sketch", joined(parse_spot(one)?, json!({ "text": svg })));
+            made.extend(towards(parse_spot(other)?));
             made
         }
         "mash" if !words.is_empty() => {

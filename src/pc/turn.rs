@@ -74,6 +74,12 @@ impl Pc {
         Ok(())
     }
 
+    pub fn plays(&self, window: Window) -> bool {
+        let exe = self.exe(window);
+        let place = self.os.program_path(window).map(|path| path.to_string_lossy().to_lowercase()).unwrap_or_default();
+        GAMES.is(&exe) || GAME_FOLDERS.found(&place) && !LAUNCHERS.is(&exe)
+    }
+
     pub fn is_full(&self) -> bool {
         let now = self.front();
         self.os.covers_screen(self.window) || now != 0 && self.os.pid(now) == self.pid && self.os.covers_screen(now)

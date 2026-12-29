@@ -541,3 +541,19 @@ fn a_whole_call_with_real_voices() {
     }
     assert!(wrong.is_empty(), "{wrong:?}");
 }
+
+#[test]
+fn send_is_never_dropped_while_a_draft_waits() {
+    for said in ["Send.", "Send it.", "Submit it. Why won't you submit it?", "Dude, send it.", "Send it, send it.", "Why didn't you send it?", "Okay, now send that message."] {
+        let room = room();
+        room.friend("which one do you want");
+        room.agent.shared.drafted(true);
+        assert!(commands::sends(said), "{said}");
+        room.agent.on_speech(said);
+        room.settle();
+        assert_eq!(room.began().len(), 1, "{said}");
+    }
+    for said in ["Send it to Sam.", "Don't send it.", "I'll send it later.", "No.", "Why don't you ask them?"] {
+        assert!(!commands::sends(said), "{said}");
+    }
+}

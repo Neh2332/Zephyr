@@ -82,6 +82,10 @@ impl Wire {
         let _ = self.order(json!({ "subtype": "interrupt" }));
     }
 
+    pub fn effort(&self, level: &str) {
+        let _ = self.order(json!({ "subtype": "apply_flag_settings", "settings": { "effortLevel": level } }));
+    }
+
     pub fn end(&self) {
         self.pipe.lock().unwrap().take();
         self.job.lock().unwrap().end();

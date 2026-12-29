@@ -194,6 +194,15 @@ impl System for Windows {
     fn held(&self, key: u16) -> bool {
         hands::pressed(key as i64)
     }
+    fn shove(&self, by: Spot) -> bool {
+        hands::shove(by)
+    }
+    fn button(&self, button: Button, down: bool) -> bool {
+        hands::button(button, down)
+    }
+    fn warp(&self, to: Spot) {
+        hands::warp(to);
+    }
     fn hold_back(&self) -> Kept {
         hands::hold_back()
     }

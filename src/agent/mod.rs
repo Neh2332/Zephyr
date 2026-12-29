@@ -725,6 +725,9 @@ impl Agent {
     }
 
     fn wanted(&self, text: &str) -> bool {
+        if self.shared.has_draft() && commands::sends(text) {
+            return true;
+        }
         if commands::called(text).is_some() || commands::TO_ZEPHYR.is(text) && !text.contains(['.', '!']) {
             return true;
         }

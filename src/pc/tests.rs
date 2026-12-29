@@ -246,3 +246,206 @@ fn a_window_goes_to_half_the_screen_and_back() {
     room.pc.quick(&["move this to left".into()], true).unwrap();
     assert!(before != room.os.rect(window).unwrap());
 }
+
+fn pong(by_key: bool, seconds: f64) -> (usize, usize, Vec<Did>) {
+    let (mut room, window) = room("game.exe", "Pong", "play pong");
+    let draw = |ball: (f64, f64), mine: f64| {
+        let mut frame = Frame::filled(600, 400, [20, 20, 20]);
+        frame.paint((mine as i32 - 45, 370, mine as i32 + 45, 382), [240, 240, 240]);
+        frame.paint((ball.0 as i32 - 7, ball.1 as i32 - 7, ball.0 as i32 + 7, ball.1 as i32 + 7), [240, 240, 240]);
+        frame
+    };
+    room.os.pane_of(window, |pane| (pane.rect, pane.picture) = ((0, 0, 600, 400), Some(draw((100.0, 100.0), 300.0))));
+    (room.pc.view, room.pc.shot) = (Some((0, 0, 600, 400)), (600, 400));
+    let (os, over) = (room.os.clone(), Arc::new(std::sync::atomic::AtomicBool::new(false)));
+    let ended = over.clone();
+    let game = std::thread::spawn(move || {
+        let (mut ball, mut speed, mut mine, mut hits, mut misses, mut told) = ((100.0, 100.0), (230.0, 260.0), 300.0f64, 0, 0, 0);
+        let (mut left, mut right, mut last) = (false, false, std::time::Instant::now());
+        while !ended.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(7));
+            let past = last.elapsed().as_secs_f64();
+            last = std::time::Instant::now();
+            for did in os.told().into_iter().skip(told) {
+                told += 1;
+                match did {
+                    Did::Keys(keys) => keys.into_iter().for_each(|key| match key {
+                        Key::Down(37) => left = true,
+                        Key::Up(37) => left = false,
+                        Key::Down(39) => right = true,
+                        Key::Up(39) => right = false,
+                        _ => {}
+                    }),
+                    Did::Mouse(_, _, spot) => mine = spot.0 as f64,
+                    _ => {}
+                }
+            }
+            mine = (mine + 260.0 * past * (f64::from(right) - f64::from(left))).clamp(45.0, 555.0);
+            ball = (ball.0 + speed.0 * past, ball.1 + speed.1 * past);
+            if ball.0 < 8.0 || ball.0 > 592.0 {
+                speed.0 = f64::abs(speed.0) * if ball.0 < 8.0 { 1.0 } else { -1.0 };
+            }
+            if ball.1 < 8.0 {
+                speed.1 = f64::abs(speed.1);
+            }
+            if ball.1 > 363.0 && speed.1 > 0.0 {
+                if (ball.0 - mine).abs() < 52.0 { hits += 1 } else { misses += 1 }
+                speed.1 = -speed.1;
+            }
+            os.pane_of(window, |pane| pane.picture = Some(draw(ball, mine)));
+        }
+        (hits, misses)
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    let how = if by_key { "left right" } else { "mouse" };
+    room.pc.carry_out(&step(&format!("track any 300,376 {how} {seconds}"))).unwrap();
+    over.store(true, Ordering::Relaxed);
+    let (hits, misses) = game.join().unwrap();
+    (hits, misses, room.os.told())
+}
+
+#[test]
+fn a_moving_ball_is_found_and_met_every_time() {
+    for by_key in [true, false] {
+        let (hits, misses, did) = pong(by_key, 7.0);
+        assert!(hits >= 3 && misses == 0, "by key {by_key}: {hits} hits, {misses} misses");
+        if by_key {
+            let keys: Vec<Key> = did.into_iter().filter_map(|one| if let Did::Keys(keys) = one { Some(keys) } else { None }).flatten().collect();
+            assert!([37, 39].iter().all(|code| keys.iter().rposition(|key| *key == Key::Up(*code)) > keys.iter().rposition(|key| *key == Key::Down(*code))));
+        }
+    }
+}
+
+#[test]
+fn nothing_moving_is_said_plainly() {
+    let (mut room, window) = room("game.exe", "Pong", "play pong");
+    room.os.pane_of(window, |pane| pane.picture = Some(Frame::filled(1000, 800, [20, 20, 20])));
+    let said = room.pc.carry_out(&step("track any mouse 9")).unwrap_err().to_string();
+    assert!(said.contains("Nothing was moving"), "{said}");
+}
+
+#[test]
+fn a_clip_becomes_one_picture_of_its_moments() {
+    let (mut room, window) = room("player.exe", "Clip", "what is happening in this video");
+    room.os.pane_of(window, |pane| pane.picture = Some(Frame::filled(1000, 800, [200, 30, 30])));
+    room.pc.kit.hear = None;
+    let still = room.pc.run(&["watch 1".into()]).unwrap().0;
+    assert!(still.text.contains("Nothing moved") && still.picture.is_some(), "{}", still.text);
+    let os = room.os.clone();
+    let film = std::thread::spawn(move || {
+        for color in [[30, 200, 30], [30, 30, 200]] {
+            std::thread::sleep(Duration::from_millis(400));
+            os.pane_of(window, |pane| pane.picture = Some(Frame::filled(1000, 800, color)));
+        }
+    });
+    let moved = room.pc.run(&["watch 1.3".into()]).unwrap().0;
+    film.join().unwrap();
+    assert!(moved.text.contains("has 3 moments") && moved.picture.is_some(), "{}", moved.text);
+    assert!(room.pc.carry_out(&step("click 10,10")).unwrap_err().to_string().contains("shot"));
+}
+
+#[test]
+fn a_sketch_is_drawn_by_hand_between_its_corners() {
+    let (mut room, _) = room("board.exe", "Whiteboard", "draw a cross");
+    (room.pc.view, room.pc.shot) = (Some((0, 0, 1000, 800)), (1000, 800));
+    room.pc.carry_out(&step("sketch 100, 100 300,300 <svg viewBox='0 0 10 10'><path d='M0 0 L10 10 M10 0 L0 10' stroke='black'/></svg>")).unwrap();
+    let did = room.os.told();
+    let downs: Vec<_> = did.iter().filter_map(|one| if let Did::Mouse(_, crate::os::Mouse::Down { .. }, spot) = one { Some(*spot) } else { None }).collect();
+    assert_eq!(downs, [(100, 100), (300, 100)]);
+    assert!(did.iter().all(|one| !matches!(one, Did::Mouse(_, _, spot) if !(100..=300).contains(&spot.0) || !(100..=300).contains(&spot.1))));
+}
+
+#[test]
+fn steering_steps_are_read_and_wrong_ones_explained() {
+    assert_eq!(step("track any 4,5 A D 30")["keys"], json!(["a", "d"]));
+    assert_eq!(step("track 7 mouse")["id"], 7);
+    for bad in ["track any left right", "track any 4,5 left up", "track any"] {
+        assert!(parse_step(bad, alerts::now()).is_err(), "{bad}");
+    }
+}
+
+#[test]
+#[ignore = "plays the window named Zephyr Pong"]
+fn a_real_ball_game_is_kept_up_with() {
+    let os = crate::os::machine().unwrap();
+    let window = os.windows().into_iter().find(|window| os.title(*window) == "Zephyr Pong").expect("the game is open");
+    let mut pc = Pc::new(os.clone(), Arc::new(Shared::default()), Arc::new(|_| {}), Arc::new(|_, _| false));
+    pc.begin(false, false).unwrap();
+    pc.shield.begin("play this game", Place::new("", "Zephyr Pong", "powershell.exe"));
+    pc.aim(window);
+    let score = || std::fs::read_to_string(std::env::var("SCORE").unwrap()).unwrap();
+    for how in std::env::var("HOW").unwrap().split(',') {
+        pc.look("window", "", "").unwrap();
+        let area = os.rect(window).unwrap();
+        let live = os.grab(area).unwrap();
+        let row = live.tall - 26;
+        let mine = (0..live.wide).filter(|x| live.at(*x, row)[0] > 230).collect::<Vec<_>>();
+        let at = (mine[mine.len() / 2] as i32, row as i32);
+        (pc.view, pc.shot) = (Some((area.0, area.1, live.wide as i32, live.tall as i32)), (live.wide as i32, live.tall as i32));
+        println!("{how}: before {}", score().trim());
+        let end = pc.carry_out(&step(&format!("track any {},{} {how} 9", at.0, at.1)));
+        std::thread::sleep(Duration::from_millis(400));
+        println!("{how}: {end:?} {:?} after {}", pc.remarks, score().trim());
+    }
+}
+
+#[test]
+fn a_draft_beside_a_steer_button_is_sent_and_no_longer_waiting() {
+    let (mut room, window) = room("t3code.exe", "T3 Code", "send it");
+    room.os.put(window, Thing { value: "hello there".into(), focused: true, ..thing("edit", "Message", (100, 700, 800, 740)) });
+    room.os.put(window, thing("button", "Steer message", (810, 700, 850, 740)));
+    room.pc.shared.free.store(true, Ordering::Relaxed);
+    room.pc.shared.drafted(true);
+    assert!(room.pc.shared.has_draft());
+    room.pc.do_send().unwrap();
+    assert!(!room.pc.shared.has_draft());
+}
+
+#[test]
+fn a_game_key_stays_down_long_enough_to_be_seen() {
+    let (mut room, _) = room("javaw.exe", "Lunar Client 26.3", "walk forward");
+    let downs = |room: &Room| room.os.told().into_iter().filter_map(|did| if let Did::Keys(keys) = did { Some(keys) } else { None }).collect::<Vec<_>>();
+    let began = clock();
+    room.pc.carry_out(&step("key w")).unwrap();
+    assert!(clock() - began >= 0.5);
+    assert_eq!(downs(&room), [vec![Key::Down(87)], vec![Key::Up(87)]]);
+    room.pc.carry_out(&step("hold w+space 0.2")).unwrap();
+    assert_eq!(downs(&room)[2..], [vec![Key::Down(87), Key::Down(32)], vec![Key::Up(32), Key::Up(87)]]);
+}
+
+#[test]
+fn a_held_key_is_let_go_when_the_work_is_stopped() {
+    let (mut room, _) = room("javaw.exe", "Minecraft 26.3", "walk forward");
+    let shared = room.pc.shared.clone();
+    let stopper = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        shared.stop.set();
+    });
+    let began = clock();
+    assert!(room.pc.carry_out(&step("hold w 20")).unwrap_err().is_stop());
+    stopper.join().unwrap();
+    assert!(clock() - began < 3.0);
+    assert!(room.os.told().contains(&Did::Keys(vec![Key::Up(87)])));
+}
+
+#[test]
+#[ignore = "walks and looks around in the window named Minecraft 26.3"]
+fn a_real_minecraft_is_walked_by_hand() {
+    let os = crate::os::machine().unwrap();
+    let window = os.windows().into_iter().find(|window| os.title(*window).starts_with("Minecraft") && os.exe(*window).starts_with("java")).expect("the game is open");
+    let mut pc = Pc::new(os.clone(), Arc::new(Shared::default()), Arc::new(|_| {}), Arc::new(|_, _| false));
+    pc.begin(false, false).unwrap();
+    pc.shield.begin("play minecraft", Place::new("", &os.title(window), "java.exe"));
+    pc.aim(window);
+    let (users, pointer) = (os.front(), os.cursor());
+    let place = |name: &str| crate::images::image_of(&os.portrait(window).unwrap()).save(std::path::Path::new(&std::env::var("SHOTS").unwrap()).join(name)).is_ok();
+    for (at, line) in std::env::var("STEPS").unwrap().split(';').enumerate() {
+        pc.look("window", "", "").unwrap();
+        println!("picture {:?} of {:?}", pc.shot, pc.view);
+        let said = pc.carry_out(&step(line));
+        std::thread::sleep(Duration::from_millis(300));
+        println!("{line}: {said:?} {:?}", place(&format!("{at}.png")));
+    }
+    os.raise(users);
+    os.warp(pointer);
+}

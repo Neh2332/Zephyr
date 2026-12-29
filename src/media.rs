@@ -385,7 +385,7 @@ pub fn sheet(path: &Path, count: usize, start: f64, end: Option<f64>, tick: Tick
     for (place, (at, image)) in shown.iter().enumerate() {
         let (left, top) = (place as u32 % across * wide, place as u32 / across * tall);
         imageops::replace(&mut board, &image.to_rgb8(), left as i64, top as i64);
-        let label = pictures::render(&format!("<svg viewBox='0 0 62 22'><rect width='62' height='22'/><text x='5' y='17' font-size='16' font-family='sans-serif' fill='#ffffff'>{}</text></svg>", clock(*at)), (62, 22))?;
+        let label = pictures::stamp(&clock(*at))?;
         imageops::replace(&mut board, &image_of(&label).to_rgb8(), left as i64, top as i64);
     }
     Ok(board)

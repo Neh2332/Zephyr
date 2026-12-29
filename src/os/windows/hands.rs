@@ -36,13 +36,38 @@ fn send(strokes: &[INPUT]) {
     }
 }
 
+fn nudge(by: Spot, flags: MOUSE_EVENT_FLAGS) -> bool {
+    send(&[INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: by.0, dy: by.1, mouseData: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }]);
+    true
+}
+
+pub fn shove(by: Spot) -> bool {
+    nudge(by, MOUSEEVENTF_MOVE)
+}
+
+pub fn warp(to: Spot) {
+    let _ = unsafe { SetCursorPos(to.0, to.1) };
+}
+
+pub fn button(button: Button, down: bool) -> bool {
+    nudge((0, 0), match (button, down) {
+        (Button::Right, true) => MOUSEEVENTF_RIGHTDOWN,
+        (Button::Right, false) => MOUSEEVENTF_RIGHTUP,
+        (Button::Middle, true) => MOUSEEVENTF_MIDDLEDOWN,
+        (Button::Middle, false) => MOUSEEVENTF_MIDDLEUP,
+        (_, true) => MOUSEEVENTF_LEFTDOWN,
+        (_, false) => MOUSEEVENTF_LEFTUP,
+    })
+}
+
 pub fn keys(keys: &[Key]) {
+    let scan = |code: u16| unsafe { MapVirtualKeyW(code.into(), MAPVK_VK_TO_VSC) } as u16;
     let wide = |code: u16| u32::from(EXTENDED.contains(&(code as i64)));
     let mut strokes = Vec::with_capacity(keys.len() * 2);
     for key in keys {
         match key {
-            Key::Down(code) => strokes.push(stroke(*code, 0, wide(*code))),
-            Key::Up(code) => strokes.push(stroke(*code, 0, 2 | wide(*code))),
+            Key::Down(code) => strokes.push(stroke(*code, scan(*code), wide(*code))),
+            Key::Up(code) => strokes.push(stroke(*code, scan(*code), 2 | wide(*code))),
             Key::Letter(letter) => {
                 for unit in letter.encode_utf16(&mut [0; 2]) {
                     strokes.extend([stroke(0, *unit, 4), stroke(0, *unit, 6)]);

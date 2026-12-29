@@ -27,6 +27,7 @@ use crate::switches;
 pub use crate::tables::pc::*;
 
 mod games;
+mod live;
 mod mouse;
 mod open;
 mod see;
@@ -121,6 +122,7 @@ pub struct Shared {
     used_at: AtomicU64,
     sent_at: AtomicU64,
     own_esc: AtomicU64,
+    drafted_at: AtomicU64,
     held: AtomicBool,
     pub careful: AtomicBool,
     pub free: AtomicBool,
@@ -137,6 +139,14 @@ impl Shared {
 
     pub fn own_esc(&self) -> f64 {
         Self::at(&self.own_esc)
+    }
+
+    pub fn has_draft(&self) -> bool {
+        clock() - Self::at(&self.drafted_at) < 600.0 && self.drafted_at.load(Ordering::Relaxed) != 0
+    }
+
+    pub fn drafted(&self, waiting: bool) {
+        self.drafted_at.store(if waiting { clock().to_bits() } else { 0 }, Ordering::Relaxed);
     }
 
     pub fn is_careful(&self) -> bool {
@@ -253,6 +263,7 @@ pub struct Pc {
     extra: Vec<(String, Element)>,
     pub listed: usize,
     pictured: Option<(String, Rect, Frame)>,
+    film: Option<Reply>,
 }
 
 impl Pc {
@@ -320,6 +331,7 @@ impl Pc {
             extra: Vec::new(),
             listed: 0,
             pictured: None,
+            film: None,
         }
     }
 
@@ -706,13 +718,17 @@ impl Pc {
             kind => match kind {
                 "scroll" => "Scrolling",
                 "drag" => "Dragging",
-                "picture" | "trace" => "Drawing",
+                "picture" | "sketch" | "trace" => "Drawing",
                 "chase" => "Hitting targets",
                 "react" => "Watching for the signal",
                 "recall" => "Remembering what came up",
                 "repeat" => "Remembering what shows",
                 "order" => "Clicking them in order",
                 "echo" => "Watching the pattern",
+                "track" => "Keeping up with it",
+                "hold" => "Holding it down",
+                "turn" => "Looking around",
+                "watch" => "Watching",
                 "maze" => "Finding the way",
                 "mash" => "Pressing it again and again",
                 "solve" => "Working it out",
@@ -783,6 +799,11 @@ impl Pc {
             "picture" => self.do_picture(text_of(action)),
             "trace" => self.do_trace(action),
             "maze" => self.do_maze(action),
+            "sketch" => self.do_sketch(action),
+            "track" => self.do_track(action),
+            "hold" => self.do_hold(action),
+            "turn" => self.do_turn(action),
+            "watch" => self.do_watch(action),
             "mash" => self.do_mash(action),
             "solve" => self.do_solve(action),
             "chase" => self.do_chase(action),
@@ -843,6 +864,7 @@ impl Pc {
         let mut done = ran;
         self.shapes.clear();
         self.moved = false;
+        self.film = None;
         if early.as_ref().is_none_or(|early| early.steps.is_empty() && early.error.is_none()) {
             self.remarks.clear();
         }
@@ -902,6 +924,9 @@ impl Pc {
         }
         if !self.shapes.is_empty() {
             self.show(Show::Shapes(self.shapes.clone()));
+        }
+        if let Some(film) = self.film.take() {
+            return Ok((film, true));
         }
         if only_tools {
             return Ok((Reply { text: self.remarks.join("\n"), picture: self.kit.picture.clone() }, true));

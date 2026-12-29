@@ -21,12 +21,12 @@ pub static AGENTS: Re = Re::new(r"\b(continue|proceed|start|implement)\b", "i");
 pub static OPENS_A_BOX: Re = Re::new(r"(?:reply|reply all|reply to .+|comment|share|send feedback|format|run (?:and debug|menu))\W*", "i");
 pub static ROWS: &'static [&'static str] = &["document", "item", "row", "text", "treeitem"];
 pub static EDITORS: &'static [&'static str] = &["code.exe", "cursor.exe", "windsurf.exe"];
-pub static SENDS: Re = Re::new(r"(?:send|submit|post)(?: (?:message|prompt|reply|now|comment|chat|it|email|text|dm|a message))?(?: (?:ctrl|enter|return|alt)\b.*)?", "");
+pub static SENDS: Re = Re::new(r"(?:send|submit|post)(?: (?:message|prompt|reply|now|comment|chat|it|email|text|dm|a message))?(?: (?:ctrl|enter|return|alt)\b.*)?|(?:steer|queue) message.*", "");
 pub static SEARCHES: Re = Re::new(r"\b(?:search|find|filter|look up|address|url|password|subject)\b", "i");
 pub static WRITES: Re = Re::new(r"\b(?:message|chat|reply|write|type|ask|prompt|compose|comment|body)\b", "i");
 pub static MAILS: Re = Re::new(r"\b(?:gmail|outlook|proton ?mail|yahoo mail|mail|compose|inbox)\b", "i");
 pub static TERMINALS: &'static [&'static str] = &["cmd.exe", "conhost.exe", "mintty.exe", "openconsole.exe", "powershell.exe", "pwsh.exe", "tabby.exe", "wezterm-gui.exe", "windowsterminal.exe"];
-pub static TOUCHING: &'static [&'static str] = &["chase", "drag", "echo", "fill", "mash", "maze", "order", "picture", "react", "recall", "repeat", "send", "switch", "trace", "type", "typealong"];
+pub static TOUCHING: &'static [&'static str] = &["chase", "drag", "echo", "fill", "hold", "mash", "maze", "order", "picture", "react", "recall", "repeat", "send", "sketch", "switch", "trace", "track", "turn", "type", "typealong"];
 pub static LONGEST_READ: i64 = 6000;
 pub static EDITS: Re = Re::new(r"\b(delete|remove|erase|format|replace)\b", "i");
 pub static PAINT: &'static str = "mspaint.exe";
@@ -106,7 +106,7 @@ pub static SPARSE: i64 = 6;
 pub static CAPTIONS: &'static [&'static str] = &["Close", "Maximize", "Minimize", "Restore", "System"];
 pub static FLAT: &'static [&'static str] = &["image", "text"];
 pub static WATCHED: &'static [i64] = &[1, 2, 4, 5, 6, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254];
-pub static AHEAD: &'static [&'static str] = &["chase", "click", "copy", "drag", "echo", "fill", "focus", "key", "mash", "maze", "move", "open", "order", "picture", "react", "recall", "repeat", "scroll", "switch", "trace", "type", "typealong", "volume"];
+pub static AHEAD: &'static [&'static str] = &["chase", "click", "copy", "drag", "echo", "fill", "focus", "hold", "key", "mash", "maze", "move", "open", "order", "picture", "react", "recall", "repeat", "scroll", "sketch", "switch", "trace", "track", "turn", "type", "typealong", "volume"];
 pub static SAYING: &'static [&'static str] = &["text", "word"];
 pub static GO_ON: Re = Re::new(r"(?:continue|next(?: (?:level|round|one|question))?|keep going|got it|ok(?:ay)?)\W*", "i");
 pub static QUIET: &'static [&'static str] = &["at", "draw", "forget", "remember", "wait", "when"];
@@ -152,3 +152,7 @@ pub static BUTTONS: &'static [(&'static str, &'static [i64])] = &[
     ("right", &[516, 517, 2]),
     ("middle", &[519, 520, 16]),
 ];
+pub static PAIRS: &'static [[&'static str; 2]] = &[["left", "right"], ["up", "down"], ["a", "d"], ["w", "s"]];
+pub static GAMES: Re = Re::new(r"(?:javaw?|minecraft\.windows|robloxplayerbeta|osu!|valorant.*|cs2|fortniteclient.*|league of legends|gta5|rocketleague|terraria|factorio|steamwebgame)\.exe", "i");
+pub static GAME_FOLDERS: Re = Re::new(r"[\\/](?:steamapps|epic games|riot games|xboxgames|gog galaxy[\\/]games|gog games|battle\.net games|ea games|ubisoft game launcher[\\/]games|itch[\\/]apps|roblox)[\\/]", "i");
+pub static LAUNCHERS: Re = Re::new(r"(?:.*launcher.*|steam|steamwebhelper|.*crash.*|.*setup.*|battle\.net|epicgames.*|riotclient.*|wallpaper(?:32|64).*)\.exe", "i");

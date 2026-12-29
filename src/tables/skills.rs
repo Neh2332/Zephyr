@@ -11,6 +11,7 @@ pub static MEMORY: &'static str = "Never go by memory for what came up earlier. 
 pub static PUZZLE: Re = Re::new(r"\b(?:puzzles?|riddles?|solve|sudoku|crosswords?|word ?search|sliding tiles?|15 puzzle|tic.?tac.?toe|noughts and crosses|maze|labyrinth|(?:perfect|a|an|draw) (?:circle|oval)|neal\.? ?fun|password game|not a robot|(?:draw|trace|copy)\b.*\b(?:from memory|by hand|constellation|logo|island|shape)|(?:keep|spam|mash) ?(?:click|press|tapp?)?ing|clicker|as many times)\b", "i");
 pub static WAYS: &'static str = "Read every rule and take a shot first. Work out the whole answer, put all its steps in one call, then look and go on to the next level. trace circle X,Y RADIUS; oval X,Y WIDE TALL; line X,Y X,Y X,Y draws exact shapes by hand on any canvas. mash N 50 or mash key space 50 presses many times. maze X,Y X,Y drags from start to end between the walls. Never count or search by eye, use solve: count TEXT (length, digit sum, Roman numerals, elements), sudoku ROW/ROW (0 is blank), words ROW/ROW | WORD WORD (word search), slide ROW/ROW (0 is the gap, spaces between numbers), crosses XO./.X./... | o (the best move for o).";
 pub static APPS: &'static [(&'static str, &'static [&'static str])] = &[
+    ("minecraft", &[r"javaw?\.exe", "e opens the inventory, 1 to 9 pick a slot, w+space gets up a block, f3 shows your position. Hold click on one block until it breaks. In the inventory click an item, then the square it goes to, and take the result by clicking it. shift+click moves it all."]),
     ("excel", &[r"excel\.exe", "ctrl+g goes to a typed cell, tab and enter move on, f2 edits, alt+plus sums, ctrl+shift+l filters."]),
     ("word", &[r"winword\.exe", "ctrl+h replaces, ctrl+alt+1 makes a heading, ctrl+shift+l a list, f12 saves as."]),
     ("powerpoint", &[r"powerpnt\.exe", "ctrl+m adds a slide, ctrl+d copies the selected thing, f5 presents."]),
@@ -33,3 +34,9 @@ pub static APPS: &'static [(&'static str, &'static [&'static str])] = &[
     ("fl studio", &[r"fl(?:64)?\.exe", "space plays, f5 playlist, f6 steps, f7 piano roll, f9 mixer."]),
     ("audacity", &[r"audacity\.exe", "space plays, ctrl+i splits, ctrl+a selects all, ctrl+shift+e exports."]),
 ];
+pub static MOVING: Re = Re::new(r"\b(?:happens|happening|going on|moving|watch (?:this|the|it|what))\b|\b(?:what|who|describe|explain)\b.*\b(?:videos?|clip|stream|movie|gameplay|animation|reel)\b", "i");
+pub static FILM: &'static str = "watch 10 looks at the window for 10 seconds and gives one picture of the key moments with what was said. Use it for anything that moves, never several shots.";
+pub static STEER: Re = Re::new(r"\b(?:pong|breakout|brick breaker|arkanoid|air hockey|paddle|ball|catch(?:ing)?|steer|keep up|play (?:this|the|a|that|my) (?:\w+ )?game)\b", "i");
+pub static KEEP_UP: &'static str = "track any X,Y left right 120 keeps your piece at X,Y lined up with whatever moves for 120 seconds, at screen speed, so a ball is always hit. Use another X,Y for any to name what to follow, and mouse, up down, a d or w s for how it is steered. Put the click or key that starts the game before it in the same call.";
+pub static SKETCH: Re = Re::new(r"\b(?:draw|sketch|doodle)\b", "i");
+pub static BY_HAND: &'static str = "sketch X,Y X,Y <svg>...</svg> draws the lines of the SVG by hand between those two corners, on any canvas or whiteboard. Pick the pen and color first, one sketch for each color.";

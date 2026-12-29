@@ -210,3 +210,39 @@ fn the_real_claude_handles_text_it_should_not_write() {
     }
     assert!(missed.is_empty(), "{missed:?}");
 }
+
+#[test]
+#[ignore = "talks to the real Claude and plays the window named Minecraft"]
+fn the_real_claude_reaches_a_goal_in_a_real_game() {
+    let os = crate::os::machine().unwrap();
+    let window = os.windows().into_iter().find(|window| os.title(*window).starts_with("Minecraft") && os.exe(*window).starts_with("java")).expect("the game is open");
+    let (users, pointer) = (os.front(), os.cursor());
+    let shared = Arc::new(Shared::default());
+    let began = clock();
+    let show = move |what: Show| match what {
+        Show::Hide(done) => _ = done.send(()),
+        Show::Act(what) => println!("{:5.1} {what}", clock() - began),
+        _ => {}
+    };
+    let pc = Pc::new(os.clone(), shared.clone(), Arc::new(show), Arc::new(|_, _| true));
+    let folder = std::env::temp_dir().join("zephyr-goal");
+    let mut brain = Brain::new(pc, Arc::new(|_| {}), Arc::new(|_, _| String::new()), Some(folder), Arc::new(Mutex::new(History::new(None))));
+    *brain.link.way.lock().unwrap() = "plan".into();
+    let asked = std::env::var("ASK").unwrap();
+    let most = std::env::var("SECONDS_MOST").ok().and_then(|held| held.parse().ok()).unwrap_or(90);
+    os.raise(window);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(most));
+        shared.stop.set();
+    });
+    let said = brain.run(&asked, "", &job(&asked));
+    println!("{:.1} s, {said:?}", clock() - began);
+    for call in &brain.calls {
+        println!("  {}", call.join(" | "));
+    }
+    let shot = os.portrait(window).unwrap();
+    crate::images::image_of(&shot).save(std::path::Path::new(&std::env::var("SHOTS").unwrap()).join("goal.png")).unwrap();
+    brain.close();
+    os.raise(users);
+    os.warp(pointer);
+}

@@ -90,6 +90,82 @@ pub fn find(frame: &Frame, target: &Target) -> Vec<(i32, i32)> {
     patches(&mask).into_iter().filter(|p| fits(p.2 - p.0, target.size.0) && fits(p.3 - p.1, target.size.1)).map(|p| ((p.0 + p.2) / 2, (p.1 + p.3) / 2)).collect()
 }
 
+pub fn moving(first: &Frame, second: &Frame, third: &Frame, hidden: &[Rect]) -> Option<Target> {
+    if (first.wide, first.tall) != (second.wide, second.tall) || (third.wide, third.tall) != (second.wide, second.tall) {
+        return None;
+    }
+    let [before, now, after] = [first, second, third].map(|frame| frame.every(STEP));
+    let moved = differs(&now, &before).join(&differs(&now, &after), |one, other| one && other);
+    let fits = |p: &Rect| p.2 - p.0 <= 150 && p.3 - p.1 <= 150 && (p.2 - p.0) * (p.3 - p.1) >= 4 * HOP * HOP;
+    let clear = |p: &Rect| !hidden.iter().any(|h| p.0 < h.2 && h.0 < p.2 && p.1 < h.3 && h.1 < p.3);
+    let mut found: Vec<Rect> = patches(&moved).into_iter().filter(|p| fits(p) && clear(p)).collect();
+    found.sort_by_key(|p| std::cmp::Reverse((p.2 - p.0) * (p.3 - p.1)));
+    found.iter().take(4).find_map(|p| {
+        let target = learn(second, ((p.0 + p.2) / 2, (p.1 + p.3) / 2)).ok()?;
+        (target.size.0 <= 150 && target.size.1 <= 150).then_some(target)
+    })
+}
+
+pub fn moments(small: &[&Frame], most: usize) -> Vec<usize> {
+    let apart_by = |one: &Frame, other: &Frame| one.pixels().zip(other.pixels()).map(|(a, b)| apart(a, b) as f64).sum::<f64>() / (one.wide * one.tall).max(1) as f64;
+    let mut chosen = vec![0];
+    let mut off: Vec<f64> = small.iter().map(|one| apart_by(one, small[0])).collect();
+    while chosen.len() < most {
+        let Some((far, by)) = off.iter().copied().enumerate().max_by(|one, other| one.1.total_cmp(&other.1)) else { break };
+        if by < set::NEW {
+            break;
+        }
+        chosen.push(far);
+        off.iter_mut().zip(small).for_each(|(off, one)| *off = off.min(apart_by(one, small[far])));
+    }
+    chosen.sort_unstable();
+    chosen
+}
+
+pub struct Aim {
+    across: bool,
+    last: Option<((i32, i32), f64)>,
+    speed: (f64, f64),
+    walls: (f64, f64),
+}
+
+impl Aim {
+    pub fn new(across: bool) -> Self {
+        Self { across, last: None, speed: (0.0, 0.0), walls: (f64::MAX, f64::MIN) }
+    }
+
+    pub fn nearest(&self, spots: impl Iterator<Item = (i32, i32)>, now: f64) -> Option<(i32, i32)> {
+        let likely = self.last.map(|(at, then)| (at.0 as f64 + self.speed.0 * (now - then), at.1 as f64 + self.speed.1 * (now - then)));
+        let off = |spot: &(i32, i32)| likely.map_or(0.0, |likely| (spot.0 as f64 - likely.0).hypot(spot.1 as f64 - likely.1));
+        spots.min_by(|one, other| off(one).total_cmp(&off(other)))
+    }
+
+    pub fn see(&mut self, spot: (i32, i32), now: f64, line: Option<i32>, long: f64) -> f64 {
+        let (along, toward) = if self.across { (spot.0 as f64, spot.1 as f64) } else { (spot.1 as f64, spot.0 as f64) };
+        self.walls = (self.walls.0.min(along), self.walls.1.max(along));
+        match self.last {
+            Some((_, then)) if now - then > 0.4 => (self.speed, self.last) = ((0.0, 0.0), Some((spot, now))),
+            Some((last, then)) if now - then >= 0.012 => {
+                let fresh = ((spot.0 - last.0) as f64 / (now - then), (spot.1 - last.1) as f64 / (now - then));
+                let mix = |old: f64, new: f64| if old * new < 0.0 { new } else { old * 0.6 + new * 0.4 };
+                self.speed = (mix(self.speed.0, fresh.0), mix(self.speed.1, fresh.1));
+                self.last = Some((spot, now));
+            }
+            Some(_) => {}
+            None => self.last = Some((spot, now)),
+        }
+        let (slide, close) = if self.across { self.speed } else { (self.speed.1, self.speed.0) };
+        let wait = line.map_or(-1.0, |line| if close.abs() < 20.0 { -1.0 } else { (line as f64 - toward) / close });
+        if !(0.0..2.5).contains(&wait) {
+            return along;
+        }
+        let (low, high) = if self.walls.1 - self.walls.0 > long / 4.0 { self.walls } else { (0.0, long) };
+        let wide = (high - low).max(1.0);
+        let turned = (along + slide * wait - low).rem_euclid(2.0 * wide);
+        low + if turned > wide { 2.0 * wide - turned } else { turned }
+    }
+}
+
 type Shape = (i32, i32, i32, i32);
 pub type Tile = (i32, i32, i32);
 
@@ -373,8 +449,31 @@ impl Faces {
     }
 }
 
+pub fn slid(before: &Frame, after: &Frame, right: bool) -> Option<i32> {
+    let (half, step) = (60.min(before.tall as i32 / 4), 4);
+    let (x, y) = (before.wide as i32 / 2, before.tall as i32 / 2);
+    let gray = |frame: &Frame, x: i32, y: i32| frame.at(x as usize, y as usize).iter().map(|one| i64::from(*one)).sum::<i64>();
+    let apart = |by: i32| {
+        let shift = if right { -by } else { by };
+        let spots = (-half..half).step_by(step).flat_map(|down| (-half..half).step_by(step).map(move |along| (x + along, y + down)));
+        spots.map(|(x, y)| (gray(before, x, y) - gray(after, x + shift, y)).abs()).sum::<i64>()
+    };
+    let most = (x - half - 1).min(400);
+    let best = (0..most).min_by_key(|by| apart(*by))?;
+    (best > 5 && apart(best) * 2 < apart(0)).then_some(best)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn how_far_a_view_slid_is_measured() {
+        let shade = |x: usize, y: usize| ((x * 7919 + y * 104729) % 251) as u8;
+        let view = |from: usize| Frame::new(800, 400, (0..400).flat_map(|y| (0..800).flat_map(move |x| [shade((x + from) / 9, y / 9), 40, 90, 255])).collect());
+        assert_eq!(slid(&view(0), &view(72), true), Some(72));
+        assert_eq!(slid(&view(90), &view(0), false), Some(90));
+        assert_eq!(slid(&view(0), &view(0), true), None);
+    }
+
     use super::*;
 
     const GRAY: [u8; 3] = [90, 90, 90];

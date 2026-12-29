@@ -29,6 +29,9 @@ impl Brain {
         if found.as_ref().is_none_or(|found| matches!(found.order, Order::Nothing)) && crate::minecraft::in_front(&self.pc) && let Some(jobs) = crate::minecraft::jobs(request) {
             found = Some(Found { order: Order::Steps(vec![format!("tool minecraft | {jobs}")]), reply: "Done".into() });
         }
+        if let Some(sound) = crate::minecraft::sound_job(&self.pc, request) {
+            found = Some(Found { order: Order::Steps(vec![format!("tool minecraft | {sound}")]), reply: "Done".into() });
+        }
         if clock() - self.pc.boxed_at < 60.0 {
             let moved = commands::matching(&commands::still_the_box(request), &[], now).filter(|moved| matches!(moved.order, Order::Place(_)));
             found = moved.or(found);

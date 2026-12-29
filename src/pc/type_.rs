@@ -176,6 +176,7 @@ impl Pc {
             let typed = self.typed.entry(window).or_default();
             typed.push_str(&text);
             self.wrote = (window, typed.clone(), clock());
+            self.shared.drafted(true);
         }
         let ending = softly && text.ends_with('\n') && !EDITORS.contains(&exe.as_str());
         let text = if ending { text[..text.len() - 1].to_string() } else { text };
@@ -308,6 +309,7 @@ impl Pc {
             let after = text.to_string();
             self.typed.insert(self.window, after.clone());
             self.wrote = (self.window, after.clone(), clock());
+            self.shared.drafted(true);
             self.note_sure(false, move |pc| pc.refill(&node, &before, &after, ""));
         }
         self.hand_back(users);
@@ -426,6 +428,14 @@ impl Pc {
                     }
                 }
             }
+        }
+        if self.plays(window) || self.os.covers_screen(window) && !self.is_browser(window) {
+            let long = if self.plays(window) && ["w", "a", "s", "d"].contains(&combo) { 0.5 } else { 0.08 };
+            let Value::Object(held) = json!({ "text": combo, "amount": long }) else { return Ok(()) };
+            if combo.contains("esc") {
+                self.shared.own_esc.store(clock().to_bits(), std::sync::atomic::Ordering::Relaxed);
+            }
+            return self.do_hold(&held);
         }
         self.press(&parse_keys(combo)?)
     }

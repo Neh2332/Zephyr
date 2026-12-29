@@ -201,6 +201,13 @@ pub trait System: Send + Sync {
     fn mouse(&self, target: Target, what: Mouse, spot: Spot, holding: &[&str]);
     fn keys(&self, keys: &[Key]);
     fn hold_back(&self) -> Kept;
+    fn shove(&self, _by: Spot) -> bool {
+        false
+    }
+    fn button(&self, _button: Button, _down: bool) -> bool {
+        false
+    }
+    fn warp(&self, _to: Spot) {}
     fn own_boxes(&self) -> Vec<Rect>;
 
     fn clipboard(&self) -> String;

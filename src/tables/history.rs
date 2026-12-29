@@ -1,9 +1,9 @@
 pub static MOST: i64 = 200;
 pub static DAYS: i64 = 30;
 pub static STEPS: i64 = 40;
-pub static HARMLESS: &'static [&'static str] = &["chase", "draw", "echo", "focus", "move", "open", "order", "react", "recall", "repeat", "scroll", "solve", "wait"];
+pub static HARMLESS: &'static [&'static str] = &["chase", "draw", "echo", "focus", "hold", "move", "open", "order", "react", "recall", "repeat", "scroll", "solve", "track", "turn", "wait", "watch"];
 pub static FINAL: &'static [&'static str] = &["typealong"];
-pub static IN_WINDOW: &'static [&'static str] = &["drag", "fill", "maze", "picture", "trace", "type"];
+pub static IN_WINDOW: &'static [&'static str] = &["drag", "fill", "maze", "picture", "sketch", "trace", "type"];
 pub static PRIVATE: &'static str = "Something that looked private";
 pub static PAST: &'static [(&'static str, &'static str)] = &[
     ("Opening", "Opened"),

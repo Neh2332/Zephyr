@@ -17,7 +17,7 @@ use crate::steps::{Step, landing, normal_combo, parse_keys, risk_of_click, risk_
 use super::*;
 
 type Shown = HashSet<(String, Rect)>;
-type Strokes = Vec<Vec<(f64, f64)>>;
+type Strokes = crate::pictures::Lines;
 
 fn nap(millis: u64) {
     std::thread::sleep(Duration::from_millis(millis));
@@ -36,7 +36,7 @@ fn placed<'e>(found: impl Iterator<Item = &'e Element>) -> Shown {
 }
 
 impl Pc {
-    fn board_rect(&mut self, window: Window) -> Res<Rect> {
+    pub fn board_rect(&mut self, window: Window) -> Res<Rect> {
         let area = self.within_screen(window);
         if area.2 - area.0 < 8 || area.3 - area.1 < 8 { wrong("That window isn't on the screen") } else { Ok(area) }
     }
@@ -199,7 +199,7 @@ impl Pc {
         if area.2 - area.0 < 3 || area.3 - area.1 < 3 { wrong("That spot isn't on the screen") } else { Ok(area) }
     }
 
-    fn weigh_reaction(&mut self, name: &str, combo: &str, owner: Window) -> Res<()> {
+    pub fn weigh_reaction(&mut self, name: &str, combo: &str, owner: Window) -> Res<()> {
         let (exe, caption) = (self.exe(owner), self.os.title(owner));
         if !combo.is_empty() {
             self.refuse(if TERMINALS.contains(&exe.as_str()) { "You didn't ask for a command to be run".into() } else { String::new() })?;
@@ -525,7 +525,7 @@ impl Pc {
         Ok(())
     }
 
-    fn draw_strokes(&mut self, strokes: Strokes) -> Res<()> {
+    pub fn draw_strokes(&mut self, strokes: Strokes) -> Res<()> {
         let mut placed = Vec::new();
         for points in strokes {
             let (target, top) = self.window_at(whole(points[0]))?;

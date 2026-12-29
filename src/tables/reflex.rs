@@ -29,3 +29,4 @@ pub static ENOUGH: i64 = 16;
 pub static STEADY: f64 = 0.15;
 pub static RESULT: f64 = 0.7;
 pub static STUCK: f64 = 1.5;
+pub static NEW: f64 = 4.0;

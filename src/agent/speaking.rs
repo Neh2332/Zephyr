@@ -138,7 +138,7 @@ impl Agent {
             self.notice("Stopped dictating");
             return true;
         }
-        if commands::called(text).is_some() || commands::SEND.is(said) || commands::LISTEN_OFF.contains(&said) {
+        if commands::called(text).is_some() || commands::sends(text) || commands::LISTEN_OFF.contains(&said) {
             return false;
         }
         let steps = if SCRATCH.is(said) {

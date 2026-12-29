@@ -289,7 +289,7 @@ impl Pc {
         let sends: Vec<&Element> = found.iter().filter(|one| one.kind == "button" && SENDS.is(&rx!(r"\w+").all(&one.name.to_lowercase()).join(" "))).collect();
         let beside = |field: &Element| sends.iter().copied().filter(|one| gap(one.rect, field.rect) < 200).min_by_key(|one| gap(one.rect, field.rect)).cloned();
         let exe = self.exe(window);
-        let known = SENDS_ON_ENTER.contains(&exe.as_str()) && !EDITORS.contains(&exe.as_str());
+        let known = SENDS_ON_ENTER.contains(&exe.as_str()) && !EDITORS.contains(&exe.as_str()) || exe.starts_with("t3");
         let typed = self.typed.get(&window).map_or("", String::as_str);
         let words = squish(if wrote.is_empty() { typed } else { wrote });
         let words = cut(&words, 1900);
@@ -358,6 +358,12 @@ impl Pc {
     }
 
     pub fn do_send(&mut self) -> Res<()> {
+        self.send_draft()?;
+        self.shared.drafted(false);
+        Ok(())
+    }
+
+    fn send_draft(&mut self) -> Res<()> {
         let mut window = self.guard()?;
         if self.is_terminal(window) {
             return self.do_key("enter");
