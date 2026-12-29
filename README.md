@@ -1,15 +1,16 @@
 <p align="center">
-  <img src="assets/hero.png" alt="Zephyr: talk to your PC and a second pointer does the work" width="100%">
+  <img src="assets/hero.png" alt="Zephyr: talk to your computer and a second pointer does the work" width="100%">
 </p>
 
 <p align="center">
-  <b>A voice agent for Windows with its own mouse pointer.</b><br>
-  Speech is understood on your PC. Claude Haiku 5.5 does the thinking, on your Claude subscription. No API key needed.
+  <b>A voice agent for Windows, Mac and Linux with its own mouse pointer.</b><br>
+  Speech is understood on your computer. Claude Haiku 5.5 does the thinking, on your Claude subscription. No API key needed.
 </p>
 
 <p align="center">
   <a href="#get-started">Get started</a> ·
   <a href="#what-you-can-say">What you can say</a> ·
+  <a href="#minecraft">Minecraft</a> ·
   <a href="#calls">Calls</a> ·
   <a href="#masterminding">Masterminding</a> ·
   <a href="#privacy-and-safety">Privacy</a> ·
@@ -36,30 +37,32 @@ Say “keep scrolling” with the feed in front. Zephyr scrolls every five secon
 - **Stays out of the way.** While you talk you see a small sound wave, never your words. The box opens when Zephyr is working or has something to say.
 - **Takes corrections.** Say "no, the other one" while it works and it changes course.
 - **Can take things back.** Say "undo what you just did", or use the History page.
+- **Copies any text you point it at.** "Copy the lyrics of this song into Notepad" copies them on your PC, however long they are. Claude only says where the text starts and ends.
 - **Guards against tricks.** Pages can hide orders for an AI. A guard on your PC checks every step against what you asked and blocks many of these tricks, but not all. See [the guard](#the-guard).
-- **Asks before it matters.** Deleting and buying still need approval. You can opt into Direct sends for individual chat messages and Instagram Reels.
+- **Asks before it matters.** Deleting and buying need approval. Turn off **Ask before risky steps** in Settings, General if you want it to do what you say without asking again. You can opt into Direct sends for individual chat messages and Instagram Reels.
 - **Routine actions run directly.** Ask Zephyr to close browser tabs, bookmark a page, search or save a document without approving every shortcut. Careful mode keeps the confirmation prompts. A website or app may still ask about unsaved work.
 - **Reads pictures itself.** In games, drawings and other windows with no list of buttons, it finds words and shapes on your PC.
 - **Uses few tokens.** Many everyday requests never reach Claude, and pictures show only the part that matters.
 
 ## Get started
 
-You need Windows 10 or 11, [Git](https://git-scm.com/), [Claude Code](https://code.claude.com/docs/en/setup) signed in with a paid Claude plan, and [uv](https://docs.astral.sh/uv/). A graphics card with about 2 GB of free memory is best for the more accurate speech setting.
+You need Windows 10 or 11, macOS 15 or newer, or Linux, and [Claude Code](https://code.claude.com/docs/en/setup) signed in with a paid Claude plan. A graphics card with about 2 GB of free memory is best for the more accurate speech setting. The Mac version is a beta that nobody has run on a real Mac yet. See [what works where](docs/platforms.md).
 
-```powershell
-git clone https://github.com/Neh2332/Zephyr
-cd Zephyr
-uv sync
-.venv\Scripts\python.exe update.py
-```
+Download the zip for your system from [Releases](https://github.com/Neh2332/Zephyr/releases), unpack it, and run this inside the folder:
 
-This builds Zephyr, installs it with a Start menu shortcut and opens it. The first start downloads the speech models, about 2.4 GB. If Claude Code isn't signed in yet, Settings opens and says so.
+| | |
+| --- | --- |
+| Windows | `.\Zephyr.exe --install` |
+| Linux | `./zephyr --install` |
+| macOS | `Zephyr.app/Contents/MacOS/zephyr --install` |
+
+If there is no zip for your system yet, [build it](CONTRIBUTING.md#set-up). Installing adds a menu entry and opens Zephyr. The first start downloads the speech models, about 2.4 GB. If Claude Code isn't signed in yet, Settings opens and says so.
 
 **You don't need an API key.** Zephyr works with your Claude subscription, through the Claude Code sign-in on your PC. What it does counts toward your plan's limits, and it stops before paid credits would be used.
 
 | Control | What it does |
 | --- | --- |
-| **Right Ctrl**, or the mic | Turns listening on or off. Minimizing Zephyr turns it off until you open Zephyr and turn it on again. A call you started keeps being noted |
+| **Right Ctrl** (Right Option on a Mac), or the mic | Turns listening on or off. Minimizing Zephyr turns it off until you open Zephyr and turn it on again. A call you started keeps being noted |
 | **Ctrl + Shift + Space** | Opens the bar so you can type |
 | **Esc** twice, or say "stop" | Stops the current task |
 | The X on the bar | Sends it down into its icon by the clock. Click the icon to bring it back. It also comes out by itself for answers, questions and reminders |
@@ -102,6 +105,12 @@ This builds Zephyr, installs it with a Start menu shortcut and opens it. The fir
     <td align="center">Reminders show up in the bar</td>
   </tr>
 </table>
+
+## Minecraft
+
+Zephyr can play Minecraft Java 26.3 for you in worlds you host. Say "get an iron pickaxe", "kill 3 zombies" or "sleep", and watch it happen. Common jobs run without Claude.
+
+It needs a small mod, which comes as a pack for Prism Launcher or the Modrinth App. Most servers ban automated play, so it is off there. See [Playing Minecraft](docs/minecraft.md).
 
 ## Calls
 
@@ -177,6 +186,7 @@ Under **Voice**, pick the language you speak and list names and job words Zephyr
 | | A call's text, once, for the summary, and its recent lines if you ask for something during it |
 
 - File, video, scan and code work runs on your PC. Claude gets the names, text or numbers it needs to answer you, and still pictures from a video only if you ask what is in it.
+- **Ask before risky steps** (Settings, General, Privacy) is on at first. When it is off, deleting, sending, buying and commands you asked for happen at once, and a mistake or a misheard word can't always be taken back. The guard still runs, and Zephyr asks again for the rest of a task when a page tries to give it orders or a step is blocked. Careful mode always asks.
 - **Direct sends** (Settings, General, Privacy) treats a clear request like "Message Dana: See you Monday" or "Send this Reel to @dana" as permission for one send within 90 seconds. Zephyr checks the visible chat name and message or the Instagram Reel address and single selected recipient. If the app doesn't expose enough information, Zephyr asks. Use unique handles because two people can have the same display name. Careful mode overrides this setting.
 - **Live context** in Settings, General samples the active window title, focused control and selected labels locally about every 350 ms while you speak. It keeps up to three distinct states for the request. These text hints can go to Claude with your request. It skips password managers and pauses for Careful mode and call note-taking. It doesn't record a screen video.
 - For follow-ups Zephyr can also use the pointer position from the start of speech, a screen summary up to 90 seconds old and the previous request for up to two minutes. Careful mode disables these extra hints. A recent contact can help resolve "send him that one too" when a different Instagram Reel is open. Zephyr checks the destination again before sending.
@@ -188,7 +198,7 @@ Under **Voice**, pick the language you speak and list names and job words Zephyr
 - It uses the Claude Code sign-in on your PC. You sign in with Anthropic's own app, and Zephyr never asks for your Claude password. API keys in your environment are ignored, so they can't be billed by accident.
 - It won't save passwords, codes or card numbers to memory, and hides requests that mention them in the history.
 - The history keeps the last 30 days, up to 200 tasks. You can clear it at any time.
-- Everything it keeps is in `%LOCALAPPDATA%\Zephyr`. That folder and the program are locked to your Windows account.
+- Everything it keeps is in one folder, `%LOCALAPPDATA%\Zephyr` on Windows. That folder is locked to your account. The others are listed [here](docs/platforms.md#where-things-are-kept).
 
 ### The guard
 
@@ -226,48 +236,34 @@ With Live context and Start while I'm talking enabled, Zephyr prepares common co
 <summary><b>Project layout</b></summary>
 
 ```text
-zephyr/               the app
-  app.py              ties everything together
-  voice.py            microphone, end of speech, speech to text
-  brain.py            Claude, its one tool and which plan pays
-  commands.py         requests that run without Claude
-  intent.py           tells requests from talk with other people
-  tone.py             notes how a voice sounds, as numbers
-  shield.py           the guard: decides if a step is safe to run
-  flow.py             tracks changes and prepares likely actions during speech
-  eyes.py             finds words and shapes in a picture
-  pc.py               reads the screen, clicks, types, checks risky actions
-  alongside.py        reads the words a typing test shows
-  sharing.py          lets you keep typing while Zephyr types
-  monitors.py         moves windows between monitors
-  puzzles.py          works out puzzles and exact shapes
-  reflex.py           clicks targets as they appear
-  pictures.py         draws pictures into Paint
-  alerts.py           reminders, timers and watching for changes
-  calls.py            call mode
-  mastermind.py       masterminding: the board, the partner and its notes
-  memory.py           saved facts
-  mem.py              Zephyr-Mem: how you like things done
-  history.py          what Zephyr did and how to take it back
-  kit.py tools.py     the file and desk tools, and which hint a request needs
-  safe.py             which files may be opened, careful mode, the activity log
-  files.py            finds, renames, sorts and converts files
-  papers.py           PDF, Word, Excel and PowerPoint
-  media.py            video, sound and pictures
-  desk.py             drafts, to-dos, research, forms, printing, scanning, codes
-  workshop.py         commands and app scripts you approve
-  routines.py         learns a job by watching and repeats it
-  skills.py           one line of tips about the app in front
-  switches.py         play, full screen and mute, checked before and after
-  tongues.py          spoken languages, with their yes, no and stop
-  store.py            settings and usage on disk
-  bar.py              the bar
-  settings_window.py  settings
-  ui.py glass.py motion.py flight.py   look, blur and animation
-tests/                unit tests
-tools/bench.py        18 tasks on a simulated PC with the real model
-tools/teach_intent.py  teaches intent.py from public recordings and phrases.py
-update.py             builds, installs and updates the app
+src/                  the app
+  main.rs             starts it, installs it
+  agent/              ties everything together
+  voice.rs            microphone, end of speech, speech to text
+  brain/              Claude, its one tool, and requests that run without it
+  claude.rs           talks to Claude Code
+  commands.rs         the instant commands
+  intent.rs tone.rs   tell requests from talk with other people
+  shield.rs           the guard: decides if a step is safe to run
+  flow.rs             tracks changes and prepares likely actions during speech
+  pc/                 reads the screen, clicks, types, checks risky actions
+  os/                 the part for each system: windows, mac, linux
+  eyes.rs             finds words and shapes in a picture
+  reflex.rs puzzles.rs alongside.rs   games, puzzles and typing tests
+  minecraft.rs        gives jobs to the Minecraft mod
+  calls.rs mastermind.rs   call mode and masterminding
+  memory.rs mem.rs    saved facts and Zephyr-Mem
+  alerts.rs           reminders, timers and watching for changes
+  history.rs          what Zephyr did and how to take it back
+  kit.rs tools.rs     the file and desk tools, and which hint a request needs
+  safe.rs             which files may be opened, careful mode, the activity log
+  files.rs papers.rs office.rs media.rs images.rs desk.rs workshop.rs routines.rs
+  tables/             word lists and patterns
+  ui/                 the bar, settings, pointer and animation
+minecraft/            the Minecraft mod, in Java
+linux/gnome/          the GNOME extension for Wayland
+tools/engine/         fetches the speech engine and packs releases
+tools/teach/          teaches intent.rs from public recordings and phrases.py
 ```
 
 </details>
@@ -277,27 +273,28 @@ update.py             builds, installs and updates the app
 
 | Command | What it does |
 | --- | --- |
-| `uv run pytest` | Runs the tests |
-| `.venv\Scripts\python.exe update.py` | Tests, updates and restarts the installed app. If the new version doesn't start, the old one comes back |
-| `uv run --with scikit-learn python tools\teach_intent.py <folder>` | Downloads the public data into the folder, teaches `intent.py` again and prints how well it does. Never uses Claude |
-| `.venv\Scripts\python.exe tools\bench.py 2` | Runs the simulated tasks twice and prints times and tokens. Counts toward your Claude plan |
+| `cargo engine` | Downloads the speech engine for your system. Needed once |
+| `cargo run --release` | Runs Zephyr without installing it |
+| `cargo test` | Runs the tests. They never call Claude |
+| `cargo pack` | Makes the folder and zip in `dist`. Run `--install` from there |
+| `ROUNDS=2 cargo test --release --lib eighteen_tasks -- --ignored --nocapture` | Runs 18 simulated tasks twice and prints times and tokens. Counts toward your Claude plan |
+| `uv run --with scikit-learn python tools/teach/teach_intent.py <folder>` | Downloads the public data into the folder and teaches `intent.rs` again. Never uses Claude |
 
-The installed app looks for a new release every half hour without using Claude. When there is one, press **Update** in settings or the tray menu, or say "update yourself". It works in its own copy of the code, so it never touches this folder.
-
-`Start Zephyr.bat` runs it without installing. `Update Zephyr.bat` does the same as `update.py`.
+The installed app looks for a new release every half hour without using Claude. When there is one, press **Update** in settings or the tray menu, or say "update yourself". If the new version doesn't start, the old one comes back.
 
 </details>
 
 ## Limits
 
-- Zephyr is new and has only been tested on one PC so far.
+- Zephyr is new and has only been tested on one Windows PC and in Linux containers. The Mac version has never run on a real Mac.
 - While listening is on, Zephyr skips about 6 in 10 things said to other people before they reach Claude. Claude checks the rest, which uses tokens. A request is skipped about 1 time in 100. Say it again, start with "Zephyr", or press **That was for me** under Settings, History.
 - Sent messages and saved files can't be taken back. After a restart, undo needs Claude to work out the steps.
 - Risky actions are recognized by name, so an icon with no label can get past the check.
 - In languages other than English, instant commands are off and everything said while listening is on goes to Claude, so it costs more. The guard reads requests best in English and can block more than it should.
 - App scripts for Photoshop, Illustrator, AutoCAD and Blender, printing and scanning have only been tested with stand-ins, not the real apps and machines.
 - A routine learned by watching needs the same buttons to be there. It stops and says so when one is missing.
-- Some apps and most games ignore its clicks. Windows running as administrator are out of reach.
+- Some apps and most games ignore its clicks. [Minecraft](#minecraft) works through a mod. Windows running as administrator are out of reach.
+- On Linux with GNOME and Wayland, pressing Esc twice does not stop a task. Say "stop" instead. On other Wayland desktops Zephyr only controls apps that run through XWayland. See [what works where](docs/platforms.md).
 - Windows has one keyboard focus. When Zephyr has to type, it waits for a gap and holds your keys for a moment.
 - Password manager apps are blacked out in screenshots. Browser extension popups are not.
 - While listening is on, it plays a tone too low to hear so wireless headsets stay awake.
@@ -312,7 +309,9 @@ Bug reports and changes are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and 
 
 ## Credits
 
-Video and sound work uses [FFmpeg](https://ffmpeg.org/), which `uv sync` downloads with [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg). That FFmpeg build is under the GPL and runs as its own program. It is not in this repository. If you share a built copy of Zephyr, the GPL applies to the FFmpeg inside it.
+Video and sound work uses [FFmpeg](https://ffmpeg.org/), which Zephyr downloads from [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg) the first time it's needed. That FFmpeg build is under the GPL and runs as its own program. It is not in this repository or in the releases.
+
+Speech runs on [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp). The Minecraft pack downloads [Baritone](https://github.com/cabaletta/baritone), which is under the LGPL-3.0.
 
 Speech is understood by these models. Zephyr downloads them from [Hugging Face](https://huggingface.co/handy-computer) on first start, and each keeps its own license:
 
@@ -323,7 +322,7 @@ Speech is understood by these models. Zephyr downloads them from [Hugging Face](
 | [Smart Turn v3](https://huggingface.co/pipecat-ai/smart-turn-v3) | Pipecat | BSD 2-Clause |
 | [Silero VAD](https://github.com/snakers4/silero-vad) | Silero | MIT |
 
-The [Inter](https://github.com/rsms/inter) font is under the [SIL Open Font License](zephyr/fonts/LICENSE.txt).
+The [Inter](https://github.com/rsms/inter) font is under the [SIL Open Font License](src/assets/fonts/LICENSE.txt).
 
 Zephyr learned to tell requests from talk using parts of these collections, turned into word weights:
 

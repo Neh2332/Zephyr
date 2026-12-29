@@ -1,0 +1,15 @@
+[package]
+name = "engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Fetches the ready-built speech engine Zephyr links against"
+
+[workspace]
+
+[dependencies]
+implib = "0.8"
+object = { version = "0.37", default-features = false, features = ["pe", "read_core", "std"] }
+sha2 = "0.10"
+ureq = "3"
+zip = { version = "8", default-features = false, features = ["deflate"] }

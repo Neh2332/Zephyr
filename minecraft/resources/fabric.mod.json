@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "zephyr_link",
+  "version": "1.0.0",
+  "name": "Zephyr Link",
+  "description": "Lets Zephyr on this computer play for you in worlds you host.",
+  "environment": "client",
+  "entrypoints": { "client": ["zephyr.link.Link"] },
+  "mixins": ["zephyr_link.mixins.json"],
+  "depends": { "minecraft": "26.3", "fabricloader": ">=0.19.5", "java": ">=25", "baritone": ">=1.20.0" }
+}

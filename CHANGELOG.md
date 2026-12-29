@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Zephyr is written in Rust now. The program is 89 MB instead of 665 MB, uses about half the memory and its bar shows in 1.6 seconds instead of 5.9 after a cold start. Settings, memory and history carry over
+- Copies from before version 2 can't update themselves to it. Install it once from the release
+- Works on Linux, with X11 and with GNOME on Wayland. A Mac version is there as an untested beta
+- Plays Minecraft Java 26.3 in worlds you host, through a small mod
+- "Click Save" and "close Notepad" run at once without Claude when only one thing matches
+- Asking to close a window no longer asks again
+- A setting to stop asking before risky steps. What you ask for is done straight away. The guard against tricks stays on
+- Copies lyrics, articles and other long text from a page on your PC, so Claude never has to write them out
+- The shortcut brings the bar forward every time, and folders in the File Explorer sidebar open when clicked
+
 - Zephyr prefers visible search results, tabs, message fields and Send buttons. It can keep scrolling a feed until stopped by voice.
 
 - Zephyr can click a visible Cancel, Skip Ad or similar button during speech and keeps replies visible while you read aloud.

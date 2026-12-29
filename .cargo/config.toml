@@ -1,0 +1,6 @@
+[alias]
+pack = "run --release --manifest-path tools/engine/Cargo.toml -- pack"
+engine = "run --release --manifest-path tools/engine/Cargo.toml --"
+
+[env]
+TRANSCRIBE_DIR = { value = "native/here", relative = true }
