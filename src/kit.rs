@@ -210,7 +210,7 @@ pub fn run(pc: &mut Pc, action: &Step) -> Res<String> {
 impl Pc {
     pub fn ask(&mut self, what: &str, detail: &str) -> Res<()> {
         self.check()?;
-        let agreed = (self.confirm)(what, detail);
+        let agreed = self.unasked() || (self.confirm)(what, detail);
         self.check()?;
         if agreed { Ok(()) } else { refused(format!("The user said no to: {what}. Do not retry it another way.")) }
     }

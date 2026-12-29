@@ -308,6 +308,7 @@ impl Agent {
         *held(&self.shared.tempo) = SPEEDS.iter().find(|one| one.0 == settings.word("speed")).map_or(1.0, |one| one.1);
         let careful = settings.on("careful");
         self.shared.careful.store(careful, Ordering::Relaxed);
+        self.shared.free.store(!settings.on("ask_first"), Ordering::Relaxed);
         self.shared.direct_sends.store(settings.on("direct_sends"), Ordering::Relaxed);
         held(&self.link.mask).on = careful;
         *held(&self.link.way) = settings.word("claude").into();

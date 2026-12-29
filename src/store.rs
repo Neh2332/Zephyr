@@ -73,7 +73,7 @@ pub fn defaults() -> Value {
         "speed": "Balanced", "theme": "Dark", "shortcut": "Ctrl+Shift+Space", "talk_key": if cfg!(target_os = "macos") { "Right Alt" } else { "Right Ctrl" },
         "instructions": "", "place": null, "microphone": "", "silence": "Normal", "tidy_speech": true, "instant": true, "flow": true, "live_context": true,
         "screenshots": "When needed", "chime": true, "hearing": "Best", "learn": true, "only_mine": true, "claude": "plan", "language": "English", "words": "",
-        "mail": "Gmail", "careful": false, "direct_sends": false, "log": true,
+        "mail": "Gmail", "careful": false, "ask_first": true, "direct_sends": false, "log": true,
     })
 }
 

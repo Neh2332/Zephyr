@@ -586,6 +586,7 @@ impl Board {
             }
         });
         card(ui, theme, "Privacy", (18, 4), |ui| {
+            self.flip(ui, "Ask before risky steps", "Asks before it deletes, sends, buys or runs something. When this is off, what you ask for is done without asking again. It still asks if a page tries to give it orders, and in Careful mode.", "ask_first");
             self.flip(ui, "Direct sends", "Skip confirmation for one matching chat message or Instagram Reel you explicitly request. Careful mode always asks.", "direct_sends");
             self.flip(ui, "Careful mode", "Hides emails, phone, card and ID numbers before a request goes to Claude, sends no pictures, always asks before it sends anything, and turns off commands and app scripts. Names and other words still go to Claude. Slower at visual work.", "careful");
             self.flip(ui, "Activity log", &format!("Lists what was asked and what Zephyr did for {} days, on {HERE} only. Emails and long numbers are left out.", safe::KEPT_DAYS), "log");

@@ -123,6 +123,7 @@ pub struct Shared {
     own_esc: AtomicU64,
     held: AtomicBool,
     pub careful: AtomicBool,
+    pub free: AtomicBool,
     pub direct_sends: AtomicBool,
     pub apps: Mutex<Vec<(String, String)>>,
     pub pointer: Mutex<Option<Spot>>,
@@ -642,7 +643,7 @@ impl Pc {
             self.commit(what);
             return Ok(());
         }
-        if (!self.sure || self.careful()) && !(self.confirm)(what, detail) {
+        if (!self.sure || self.careful()) && !self.unasked() && !(self.confirm)(what, detail) {
             self.check()?;
             return refused(format!("The user said no to: {what}. Do not retry it another way."));
         }
@@ -652,6 +653,10 @@ impl Pc {
             self.agreed.insert(asked);
         }
         Ok(())
+    }
+
+    pub fn unasked(&self) -> bool {
+        self.shared.free.load(Ordering::Relaxed) && !self.careful() && !self.shield.tricky && self.shield.blocks == 0
     }
 
     fn commit(&self, what: &str) {

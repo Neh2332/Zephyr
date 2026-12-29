@@ -38,7 +38,7 @@ Say “keep scrolling” with the feed in front. Zephyr scrolls every five secon
 - **Takes corrections.** Say "no, the other one" while it works and it changes course.
 - **Can take things back.** Say "undo what you just did", or use the History page.
 - **Guards against tricks.** Pages can hide orders for an AI. A guard on your PC checks every step against what you asked and blocks many of these tricks, but not all. See [the guard](#the-guard).
-- **Asks before it matters.** Deleting and buying still need approval. You can opt into Direct sends for individual chat messages and Instagram Reels.
+- **Asks before it matters.** Deleting and buying need approval. Turn off **Ask before risky steps** in Settings, General if you want it to do what you say without asking again. You can opt into Direct sends for individual chat messages and Instagram Reels.
 - **Routine actions run directly.** Ask Zephyr to close browser tabs, bookmark a page, search or save a document without approving every shortcut. Careful mode keeps the confirmation prompts. A website or app may still ask about unsaved work.
 - **Reads pictures itself.** In games, drawings and other windows with no list of buttons, it finds words and shapes on your PC.
 - **Uses few tokens.** Many everyday requests never reach Claude, and pictures show only the part that matters.
@@ -185,6 +185,7 @@ Under **Voice**, pick the language you speak and list names and job words Zephyr
 | | A call's text, once, for the summary, and its recent lines if you ask for something during it |
 
 - File, video, scan and code work runs on your PC. Claude gets the names, text or numbers it needs to answer you, and still pictures from a video only if you ask what is in it.
+- **Ask before risky steps** (Settings, General, Privacy) is on at first. When it is off, deleting, sending, buying and commands you asked for happen at once, and a mistake or a misheard word can't always be taken back. The guard still runs, and Zephyr asks again for the rest of a task when a page tries to give it orders or a step is blocked. Careful mode always asks.
 - **Direct sends** (Settings, General, Privacy) treats a clear request like "Message Dana: See you Monday" or "Send this Reel to @dana" as permission for one send within 90 seconds. Zephyr checks the visible chat name and message or the Instagram Reel address and single selected recipient. If the app doesn't expose enough information, Zephyr asks. Use unique handles because two people can have the same display name. Careful mode overrides this setting.
 - **Live context** in Settings, General samples the active window title, focused control and selected labels locally about every 350 ms while you speak. It keeps up to three distinct states for the request. These text hints can go to Claude with your request. It skips password managers and pauses for Careful mode and call note-taking. It doesn't record a screen video.
 - For follow-ups Zephyr can also use the pointer position from the start of speech, a screen summary up to 90 seconds old and the previous request for up to two minutes. Careful mode disables these extra hints. A recent contact can help resolve "send him that one too" when a different Instagram Reel is open. Zephyr checks the destination again before sending.

@@ -8,6 +8,7 @@
 - Plays Minecraft Java 26.3 in worlds you host, through a small mod
 - "Click Save" and "close Notepad" run at once without Claude when only one thing matches
 - Asking to close a window no longer asks again
+- A setting to stop asking before risky steps. What you ask for is done straight away. The guard against tricks stays on
 - The shortcut brings the bar forward every time, and folders in the File Explorer sidebar open when clicked
 
 - Zephyr prefers visible search results, tabs, message fields and Send buttons. It can keep scrolling a feed until stopped by voice.
