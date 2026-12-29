@@ -27,7 +27,7 @@ const ABOUT: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 
 type Done<T> = Result<T, Box<dyn Error>>;
 
-fn run(command: &mut Command) -> Done<()> {
+pub fn run(command: &mut Command) -> Done<()> {
     if command.status()?.success() { Ok(()) } else { Err(format!("{} failed", command.get_program().display()).into()) }
 }
 
@@ -36,7 +36,7 @@ fn icon(picture: &[u8]) -> Vec<u8> {
     [b"icns".as_slice(), &long(picture.len() + 16), b"ic08", &long(picture.len() + 8), picture].concat()
 }
 
-fn gather(from: &Path, at: &str, found: &mut Vec<(PathBuf, String)>) -> Done<()> {
+pub fn gather(from: &Path, at: &str, found: &mut Vec<(PathBuf, String)>) -> Done<()> {
     let mut held: Vec<PathBuf> = fs::read_dir(from)?.map(|one| one.map(|one| one.path())).collect::<Result<_, _>>()?;
     held.sort();
     for one in held {

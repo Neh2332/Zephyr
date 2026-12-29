@@ -8,10 +8,10 @@ Minecraft ignores the clicks and keys that work in other apps, so Zephyr plays t
 2. Import it in Prism Launcher or the Modrinth App. It makes its own instance and leaves your others alone.
 3. Start it and open one of your worlds.
 
-To build it you need Python, Java 25 and Minecraft 26.3 installed:
+To build it you need Rust, Java 25 and Minecraft 26.3 installed:
 
 ```text
-python minecraft/build.py
+cargo engine minecraft
 ```
 
 Set `JDK25` to the `bin` folder of Java 25 if it isn't found.

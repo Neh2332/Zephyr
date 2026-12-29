@@ -1,3 +1,4 @@
+mod minecraft;
 mod pack;
 
 use std::error::Error;
@@ -72,9 +73,16 @@ fn copy(from: &Path, into: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+fn plain(path: PathBuf) -> PathBuf {
+    path.to_str().and_then(|held| held.strip_prefix(r"\\?\")).map_or(path.clone(), PathBuf::from)
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native");
     let wanted: Vec<String> = std::env::args().skip(1).collect();
+    if wanted.first().is_some_and(|held| held == "minecraft") {
+        return minecraft::build(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../minecraft").canonicalize().map(plain)?, wanted.iter().any(|held| held == "trial"));
+    }
     let here = fetch(&root, std::env::consts::OS, std::env::consts::ARCH)?;
     copy(&here.join("lib"), &root.join("here/lib"))?;
     if here.join("bin").exists() {
