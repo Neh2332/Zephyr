@@ -16,10 +16,10 @@ Zephyr can only click and type what a window shows. The work kit adds tools that
 
 | Module | What it does | Needs |
 | --- | --- | --- |
-| `safe.py` | Which files may be read, where results go, masking, the activity log | |
-| `files.py` | Find, search inside, rename, sort, convert, zip, duplicates | pillow |
-| `papers.py` | PDF, Word, Excel, PowerPoint, scans, tables, totals, comparing | pypdf, pypdfium2, openpyxl, python-docx, python-pptx |
-| `media.py` | Cutting, captions, vertical clips, clean sound, stills, pictures in bulk | imageio-ffmpeg |
-| `routines.py` | Teach by showing, blanks, one run per row, carrying on after a stop | |
-| `desk.py` | Email drafts, calendar files, to-dos from calls, your writing style, research notes, forms, printing, scanning, barcodes, commands | zxing-cpp |
-| `skills.py` | One line about the app in front, once per conversation | |
+| `safe.rs` | Which files may be read, where results go, masking, the activity log | |
+| `files.rs` | Find, search inside, rename, sort, convert, zip, duplicates | image |
+| `papers.rs` | PDF, Word, Excel, PowerPoint, scans, tables, totals, comparing | lopdf, hayro, calamine |
+| `media.rs` | Cutting, captions, vertical clips, clean sound, stills, pictures in bulk | FFmpeg |
+| `routines.rs` | Teach by showing, blanks, one run per row, carrying on after a stop | |
+| `desk.rs` | Email drafts, calendar files, to-dos from calls, your writing style, research notes, forms, printing, scanning, barcodes, commands | rxing |
+| `skills.rs` | One line about the app in front, once per conversation | |

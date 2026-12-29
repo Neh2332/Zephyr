@@ -27,10 +27,10 @@ body:
   - type: input
     id: windows
     attributes:
-      label: Windows version, graphics card and number of monitors
+      label: System and version, graphics card and number of monitors
   - type: textarea
     id: log
     attributes:
       label: Log
-      description: The end of %LOCALAPPDATA%\Zephyr\zephyr.log. Check it for private information first.
+      description: The end of zephyr.log in Zephyr's data folder (%LOCALAPPDATA%\Zephyr on Windows). Check it for private information first.
       render: text
