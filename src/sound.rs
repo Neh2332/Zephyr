@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -284,6 +284,74 @@ fn play_on(device: &Device, rate: Option<u32>, mut fill: impl FnMut(&mut [f32], 
     }.map_err(trouble)?;
     stream.play().map_err(trouble)?;
     Ok((stream, config.sample_rate))
+}
+
+pub const REACH: usize = 8;
+
+static PULSE: LazyLock<Vec<f32>> = LazyLock::new(|| {
+    (0..=REACH * 256).map(|at| {
+        let far = at as f64 / 256.0;
+        let turn = std::f64::consts::PI * far;
+        if far == 0.0 { 1.0 } else { (turn.sin() / turn * (0.5 + 0.5 * (turn / REACH as f64).cos())) as f32 }
+    }).collect()
+});
+
+pub fn between(sound: &VecDeque<f32>, spot: f64) -> f32 {
+    let low = spot as usize;
+    (low.saturating_sub(REACH - 1)..(low + REACH + 1).min(sound.len())).map(|at| sound[at] * PULSE[((at as f64 - spot).abs() * 256.0).round().min(PULSE.len() as f64 - 1.0) as usize]).sum()
+}
+
+pub struct Player {
+    speaker: String,
+    _stream: Option<Stream>,
+}
+
+impl Player {
+    pub fn open(fill: impl FnMut(&mut [f32], usize, u32) + Send + 'static) -> Res<Self> {
+        let Some(device) = host().default_output_device() else { return wrong("I can't find a speaker") };
+        let (stream, _) = play_on(&device, None, fill)?;
+        Ok(Self { speaker: speaker(), _stream: Some(stream) })
+    }
+
+    pub fn fits(&self) -> bool {
+        self._stream.is_none() || self.speaker == speaker()
+    }
+
+    #[cfg(test)]
+    pub fn silent() -> Self {
+        Self { speaker: String::new(), _stream: None }
+    }
+}
+
+pub struct Tap {
+    heard: Arc<Mutex<VecDeque<f32>>>,
+    gone: Arc<AtomicBool>,
+    speaker: String,
+    _stream: Stream,
+}
+
+impl Tap {
+    pub fn open() -> Res<Self> {
+        let host = host();
+        let Some(device) = loop_device(&host) else { return wrong("I can't hear what this computer plays") };
+        let heard: Arc<Mutex<VecDeque<f32>>> = Arc::default();
+        let into = heard.clone();
+        let (stream, gone) = record(&device, move |sound| {
+            let mut held = into.lock().unwrap_or_else(|held| held.into_inner());
+            held.extend(sound);
+            let extra = held.len().saturating_sub(RATE);
+            held.drain(..extra);
+        })?;
+        Ok(Self { heard, gone, speaker: speaker(), _stream: stream })
+    }
+
+    pub fn take(&self) -> Vec<f32> {
+        self.heard.lock().unwrap_or_else(|held| held.into_inner()).drain(..).collect()
+    }
+
+    pub fn fits(&self) -> bool {
+        !self.gone.load(Ordering::Relaxed) && self.speaker == speaker()
+    }
 }
 
 pub fn headset(microphone: &str) -> Option<Device> {

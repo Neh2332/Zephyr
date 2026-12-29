@@ -57,6 +57,7 @@ pub struct Job {
     pub speech_start: Option<Speech>,
     pub changes: Vec<String>,
     pub plan: Option<Plan>,
+    pub spoken: Mutex<String>,
 }
 
 #[derive(Clone)]
@@ -208,14 +209,16 @@ pub struct Brain {
     later: String,
     began_in: u64,
     doubted: bool,
-    trips: usize,
+    pub trips: usize,
     before: (String, f64),
     told_day: String,
     partial: String,
+    written: String,
     block: Option<u64>,
     started_steps: usize,
     calls: Vec<Vec<String>>,
     last_said: (String, f64),
+    last_quick: (Vec<String>, f64),
     kept: String,
     changes: Vec<String>,
     last_task: Option<(f64, String)>,
@@ -259,10 +262,12 @@ impl Brain {
             before: (String::new(), 0.0),
             told_day: String::new(),
             partial: String::new(),
+            written: String::new(),
             block: None,
             started_steps: 0,
             calls: Vec::new(),
             last_said: (String::new(), 0.0),
+            last_quick: (Vec::new(), 0.0),
             kept: "5m".into(),
             changes: Vec::new(),
             last_task: None,
@@ -309,7 +314,11 @@ impl Brain {
 
     fn overhear(&mut self, event: &Value) {
         match event["type"].as_str().unwrap_or("") {
-            "message_start" => (self.partial, self.block, self.started_steps) = (String::new(), None, 0),
+            "message_start" => (self.partial, self.block, self.started_steps, self.written) = (String::new(), None, 0, String::new()),
+            "content_block_delta" if self.calls.is_empty() && self.block.is_none() && event["delta"]["type"] == "text_delta" => {
+                self.written += event["delta"]["text"].as_str().unwrap_or("");
+                self.tell(Tell::Written(self.link.shown(&self.written)));
+            }
             "content_block_start" if self.block.is_none() && event["content_block"]["name"] == "mcp__pc__do" => self.block = event["index"].as_u64(),
             "content_block_delta" if self.block.is_some() && event["index"].as_u64() == self.block && event["delta"]["type"] == "input_json_delta" && !self.pc.shared.stop.is_set() => {
                 self.partial += event["delta"]["partial_json"].as_str().unwrap_or("");

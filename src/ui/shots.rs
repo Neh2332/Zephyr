@@ -108,6 +108,7 @@ fn every_page_can_be_drawn() {
     let agent = crate::agent::tests::spare(&[("theme", json!("Dark")), ("claude", json!("plan"))]);
     let _ = agent.memory.keep("Meetings are on Tuesdays");
     agent.alerts.add(crate::alerts::Alert { text: "Call Sam".into(), at: crate::alerts::now() + chrono::Duration::hours(2), ..Default::default() });
+    agent.settings_mut("speak", true.into());
     let mut board = Board::new(agent.clone());
     board.show_plan(json!({"unifiedWindows": {"five_hour": {"utilization": 0.42}, "seven_day": {"utilization": 0.18}}}));
     board.show_account("Using the Max plan Claude Code is signed in to", true);

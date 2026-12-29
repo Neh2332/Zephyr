@@ -38,6 +38,8 @@ pub enum Order {
     GetUpdate,
     Settings,
     Theme(String),
+    Set(&'static str, Value),
+    Aloud,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -82,6 +84,8 @@ impl Found {
             Order::GetUpdate => ("getupdate", Value::Null),
             Order::Settings => ("settings", Value::Null),
             Order::Theme(name) => ("theme", json!(name)),
+            Order::Set(key, value) => ("set", json!([key, value])),
+            Order::Aloud => ("aloud", Value::Null),
         };
         json!([kind, value, self.reply])
     }
@@ -463,7 +467,7 @@ pub fn changed_mind(text: &str) -> bool {
 pub fn early(text: &str, apps: &[String], now: NaiveDateTime) -> Option<Vec<String>> {
     let found = matching(text, apps, now)?;
     let steps = found.steps()?;
-    let safe = |step: &String| ["open ", "move ", "scroll ", "key volume", "mute", "unmute"].iter().any(|start| step.starts_with(start)) && !step.contains("://");
+    let safe = |step: &String| ["open ", "move ", "scroll ", "key volume", "volume ", "mute", "unmute"].iter().any(|start| step.starts_with(start)) && !step.contains("://");
     steps.iter().all(safe).then(|| steps.to_vec())
 }
 
@@ -579,6 +583,16 @@ pub fn matching(text: &str, apps: &[String], now: NaiveDateTime) -> Option<Found
     if let Some((step, reply)) = switches::spoken(&said) {
         return steps(vec![step], reply);
     }
+    if let Some(level) = VOLUME.full(&said) {
+        let percent = match level.first_of(&["a", "b"]) {
+            "max" | "maximum" | "full" => 100,
+            "half" => 50,
+            number => number.parse().unwrap_or(101),
+        };
+        if percent <= 100 {
+            return steps(vec![format!("volume {percent}")], format!("The volume is at {percent}%"));
+        }
+    }
     if let Some((_, combo)) = KEYS.iter().find(|one| one.0 == said) {
         let (combo, times) = combo.split_once('*').unwrap_or((combo, "1"));
         return steps(vec![format!("key {combo}"); times.parse().unwrap_or(1)], "Done");
@@ -601,7 +615,7 @@ pub fn matching(text: &str, apps: &[String], now: NaiveDateTime) -> Option<Found
     if let Some(step) = kit::spoken(text) {
         return steps(vec![step], "Done");
     }
-    shift(&said).or_else(|| web(&said))
+    shift(&said).or_else(|| web(&said)).or_else(|| crate::closely::meant(text))
 }
 
 pub fn without_end(text: &str) -> &str {

@@ -15,6 +15,7 @@ use crate::fault::Res;
 use crate::flow::{Flow, Hands, Preview, Work};
 use crate::history::{History, Kind};
 use crate::intent::{Ear, Skipped};
+use crate::intent::Around;
 use crate::later::{Later, Worker};
 use crate::mem::Mem;
 use crate::memory::Memory;
@@ -25,11 +26,13 @@ use crate::tables::app::{MIC_TROUBLE, SPEEDS};
 use crate::tell::{Tell, Teller};
 use crate::tone;
 use crate::tongues;
+use crate::speak::Mouth;
 use crate::updates::Release;
 use crate::voice::Voice;
 
 mod calling;
 mod life;
+mod speaking;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -104,6 +107,12 @@ pub struct Agent {
     observer: Worker,
     pub watches: Mutex<Vec<Watch>>,
     calling: Mutex<Calling>,
+    company: Mutex<speaking::Company>,
+    mouth: Mutex<Option<Arc<Mouth>>>,
+    speaker: Mutex<String>,
+    opening: Mutex<()>,
+    named_at: Mutex<Option<Instant>>,
+    dictating: Mutex<Option<Vec<usize>>>,
     briefing: Mutex<HashSet<PathBuf>>,
     sharpening: Mutex<()>,
     newer: Mutex<Option<Release>>,
@@ -216,6 +225,12 @@ impl Agent {
                 observer: Worker::new("observer"),
                 watches: Mutex::default(),
                 calling: Mutex::default(),
+                company: Mutex::default(),
+                mouth: Mutex::default(),
+                speaker: Mutex::default(),
+                opening: Mutex::default(),
+                named_at: Mutex::default(),
+                dictating: Mutex::default(),
                 briefing: Mutex::default(),
                 sharpening: Mutex::default(),
                 newer: Mutex::default(),
@@ -248,11 +263,24 @@ impl Agent {
             && let Some(job) = self.job() {
                 self.wake(&job);
             }
+        if let Tell::Written(text) = what {
+            self.speak_early(&text);
+            return;
+        }
+        if let Tell::Aloud(text) = what {
+            self.read_out(text);
+            return;
+        }
         self.show(what);
     }
 
     pub fn settings(&self) -> Settings {
         self.settings.read().unwrap_or_else(|held| held.into_inner()).clone()
+    }
+
+    #[cfg(test)]
+    pub fn settings_mut(&self, key: &str, value: serde_json::Value) {
+        self.settings.write().unwrap().set(key, value);
     }
 
     fn on(&self, key: &str) -> bool {
@@ -317,6 +345,7 @@ impl Agent {
         if careful || !settings.on("live_context") {
             self.drop_preview();
         }
+        self.talk_back();
         tongues::speak(settings.word("language"));
         let held_settings = settings.clone();
         self.hands.submit(move |brain| {
@@ -331,10 +360,12 @@ impl Agent {
         if let Some(voice) = self.voice() {
             {
                 let mut manner = held(&voice.manner);
-                if manner.microphone != settings.word("microphone") {
+                let clean = !cfg!(test) && (settings.on("speak") || !cfg!(target_os = "macos"));
+                if manner.microphone != settings.word("microphone") || manner.clean != clean {
                     voice.changed.store(true, Ordering::Relaxed);
                 }
                 manner.microphone = settings.word("microphone").into();
+                manner.clean = clean;
                 manner.tidy = settings.on("tidy_speech");
                 manner.silence = store::SILENCE.iter().find(|one| one.0 == settings.word("silence")).map_or(0.8, |one| one.1);
                 manner.language = tongues::code(settings.word("language")).into();
@@ -384,7 +415,9 @@ impl Agent {
     }
 
     fn stop_listening(&self) {
+        *held(&self.dictating) = None;
         self.off.set();
+        self.hush();
         self.drop_preview();
         self.drop_flow();
         self.halt("Stopping");
@@ -454,6 +487,12 @@ impl Agent {
 
     fn on_talking(&self, on: bool) {
         self.show(Tell::Talking(on));
+        if let Some(mouth) = self.mouth() {
+            mouth.quieter(on);
+            if on && !mouth.speaking() {
+                mouth.ready();
+            }
+        }
         if !on {
             if let Some(preview) = held(&self.now).preview.as_ref() {
                 preview.stopped.set();
@@ -463,8 +502,8 @@ impl Agent {
         if self.is_testing() {
             return;
         }
-        let (busy, on_call) = (self.is_busy(), self.call().is_some());
-        if !self.asleep() {
+        let (busy, on_call) = (self.is_busy(), self.in_company());
+        if !self.asleep() && !self.is_dictating() {
             self.drop_preview();
             let start = self.eyes.speech_context();
             held(&self.now).speech_start = start;
@@ -495,7 +534,7 @@ impl Agent {
     }
 
     fn is_simple(&self, text: &str) -> bool {
-        if !self.on("instant") || !self.is("language", "English") || self.is_busy() || self.call().is_some() || self.questioned() {
+        if !self.on("instant") || !self.is("language", "English") || self.is_busy() || self.in_company() || self.questioned() {
             return false;
         }
         let apps = self.apps();
@@ -504,7 +543,7 @@ impl Agent {
 
     fn can_start(&self) -> bool {
         self.on("instant") && self.on("flow") && self.is_hearing()
-            && !(self.off.is_set() || self.is_testing() || self.asleep() || self.call().is_some() || self.questioned() || self.on("careful") || self.is_busy())
+            && !(self.off.is_set() || self.is_testing() || self.asleep() || self.in_company() || self.is_dictating() || self.questioned() || self.on("careful") || self.is_busy())
             && {
                 let now = held(&self.now);
                 now.waiting.is_empty() && !now.last_reply.ends_with('?')
@@ -533,7 +572,7 @@ impl Agent {
     }
 
     fn on_partly(&self, text: &str) {
-        if !self.can_start() {
+        if self.talked_over(text) || !self.can_start() {
             return;
         }
         let _turn = self.turn.lock();
@@ -587,6 +626,12 @@ impl Agent {
     }
 
     fn on_speech(&self, text: &str) {
+        if self.is_own_voice(text) {
+            self.drop_preview();
+            self.drop_flow();
+            return;
+        }
+        self.talked_over(text);
         let call = self.call();
         if self.asleep() {
             if let Some(call) = call.filter(|_| !self.is_echo(text)) {
@@ -615,8 +660,23 @@ impl Agent {
             commands::fix_names(&left, &apps)
         };
         let other = commands::fix_names(&other, &apps);
+        if self.only_quiet(&text) || !self.questioned() && self.say_again(&text) {
+            self.drop_preview();
+            self.drop_flow();
+            return;
+        }
         let said = commands::plain(&text);
         let said = said.as_str();
+        if !self.questioned() && self.dictation(&text, said) {
+            self.drop_preview();
+            self.drop_flow();
+            return;
+        }
+        if call.is_none() && commands::called(&text).as_deref() == Some("") {
+            *held(&self.named_at) = Some(Instant::now());
+            self.notice("Go ahead");
+            return;
+        }
         let flow = held(&self.now).flow.clone().filter(|flow| flow.started());
         if let Some(flow) = flow.filter(|flow| !self.is_busy() && !self.questioned() && flow.agrees(&text)) {
             held(&self.now).flow = None;
@@ -641,7 +701,11 @@ impl Agent {
             self.on_answer(&text);
         } else if !said.is_empty() && (asks || !commands::NOISE.contains(&said)) {
             let meant = if asks { "request" } else { commands::meant(&text) };
-            if self.is("language", "English") && (meant == "talk" || !self.wanted(&text)) {
+            let named = held(&self.named_at).take().is_some_and(|at| at.elapsed().as_secs() < 8);
+            if !self.is("language", "English") && !named && self.in_company() && commands::called(&text).is_none() {
+                return;
+            }
+            if self.is("language", "English") && !named && (meant == "talk" || !self.wanted(&text)) {
                 return;
             }
             let _turn = self.turn.lock();
@@ -661,12 +725,19 @@ impl Agent {
     }
 
     fn wanted(&self, text: &str) -> bool {
-        if self.last_reply_asks() && held(&self.ear).used_within(60) || commands::called(text).is_some() || self.is_command(text) {
+        if commands::called(text).is_some() || commands::TO_ZEPHYR.is(text) && !text.contains(['.', '!']) {
             return true;
         }
-        if held(&self.ear).for_me(text) {
+        let (company, friend) = (self.in_company(), self.just_said());
+        let mut ear = held(&self.ear);
+        let newest = friend.as_ref().is_none_or(|(at, _)| ear.used_after(*at));
+        if self.last_reply_asks() && ear.used_within(if company { 20 } else { 60 }) && newest || !company && self.is_command(text) {
             return true;
         }
+        if ear.for_me(text, &Around { company, friend: friend.map(|(_, line)| line).unwrap_or_default(), newest }) {
+            return true;
+        }
+        drop(ear);
         self.show(Tell::Past);
         self.note_tone(self.voice().and_then(|voice| held(&voice.tone).clone()), false);
         false
@@ -805,6 +876,7 @@ impl Agent {
     fn begin(&self, text: &str, start: Start) {
         let _turn = self.turn.lock();
         let quiet = start.spoken && start.flow.is_none() && !self.last_reply_asks() && commands::meant(text) == "maybe";
+        let quiet = quiet || start.spoken && start.flow.is_none() && self.in_company() && held(&self.ear).unsure(text);
         let direct = start.direct && !quiet;
         let (preview, speech_start) = {
             let now = &mut *held(&self.now);
@@ -882,7 +954,7 @@ impl Agent {
         let ignored = commands::plain(&result) == "ignore";
         self.note_tone(measured, !ignored);
         if !ignored {
-            held(&self.ear).used();
+            held(&self.ear).used_for(&job.text);
         }
         if ignored && (spoken || job.earlier.is_some()) {
             if job.quiet.load(Ordering::Relaxed) {
@@ -892,13 +964,15 @@ impl Agent {
         }
         self.wake(job);
         held(&self.now).last_reply = result.clone();
-        self.show(Tell::Say(result));
+        self.show(Tell::Say(result.clone()));
+        self.speak_reply(job, &result, brain.trips > 0);
         self.show(Tell::Past);
     }
 
     pub fn halt(&self, words: &str) {
         held(&self.now).waiting.clear();
         self.drop_flow();
+        self.hush();
         let task = held(&self.now).task.clone().filter(|task| !task.is_set());
         if let Some(task) = task {
             self.shared.stop.set();
@@ -939,6 +1013,7 @@ impl Agent {
             self.wake(&job);
         }
         self.show(Tell::Ask { question: question.into(), options: options.to_vec(), detail: detail.into() });
+        self.speak_question(question, options);
         self.ear_off.clear();
         let voice = self.voice().filter(|_| self.deciding() && !self.asleep() && !self.shut.load(Ordering::Relaxed));
         let ear = voice.filter(|_| !self.listening.swap(true, Ordering::Relaxed)).map(|voice| {
@@ -952,6 +1027,7 @@ impl Agent {
         if let Some(ear) = ear {
             let _ = ear.join();
         }
+        self.hush();
         self.show(Tell::Resume);
         if self.shared.stop.is_set() { String::new() } else { held(&self.asked).reply.clone() }
     }

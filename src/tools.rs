@@ -87,6 +87,10 @@ pub fn call(pc: &mut Pc, name: &str, given: &[String]) -> Res<String> {
         "command" => workshop::command(pc, one),
         "script" => workshop::script(pc, one, two),
         "minecraft" => crate::minecraft::play(pc, one),
+        "grabtext" => crate::words::grab(pc, one),
+        "savetext" => crate::words::save(pc, one),
+        "typetext" => crate::words::type_out(pc),
+        "fixtext" => crate::words::change(pc, one),
         _ => wrong(format!("There is no tool called {name}")),
     }
 }

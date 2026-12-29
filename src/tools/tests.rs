@@ -382,3 +382,43 @@ fn jobs_are_sent_watched_and_stopped() {
     fs::remove_file(store::at("minecraft.json")).unwrap();
     assert_eq!(minecraft::play(pc, "stop").unwrap(), minecraft::AWAY);
 }
+
+#[test]
+fn text_is_copied_changed_and_saved_without_claude_seeing_it() {
+    let mut desk = desk(true);
+    write("Documents/song.txt", "La la la\nLa la la\nThe end");
+    let window = desk.os.open("vivaldi.exe", "Paper Lanterns");
+    for (at, line) in ["First verse", "Second verse"].into_iter().enumerate() {
+        desk.os.put(window, Thing { kind: "text", name: line.into(), rect: (10, 10 + 40 * at as i32, 300, 40 + 40 * at as i32), ..Default::default() });
+    }
+    assert_eq!(desk.say("copy everything on this page"), "Copied 2 lines");
+    assert_eq!(*desk.os.clip.lock().unwrap(), "First verse\nSecond verse");
+    let (said, worked) = desk.claude("copy the text and make it uppercase", &["tool fixtext | upper"]);
+    assert!(worked && !said.contains("VERSE"), "{said}");
+    assert_eq!(*desk.os.clip.lock().unwrap(), "FIRST VERSE\nSECOND VERSE");
+    desk.undo();
+    assert_eq!(*desk.os.clip.lock().unwrap(), "First verse\nSecond verse");
+    assert_eq!(desk.say("save what i copied as my song"), "Saved my song.txt in Documents");
+    assert_eq!(fs::read_to_string(home("Documents/my song.txt")).unwrap(), "First verse\nSecond verse");
+    let said = desk.say("copy the text in song.txt");
+    assert!(said.starts_with("Copied 3 lines") && desk.os.clip.lock().unwrap().ends_with("The end"), "{said}");
+    let (said, worked) = desk.claude("copy the words in my song file", &["tool grabtext | song.txt"]);
+    assert!(worked && !said.contains("La la"), "{said}");
+    *desk.os.words.lock().unwrap() = vec![vec![("SALE".into(), (0.0, 0.0, 40.0, 10.0)), ("50%".into(), (50.0, 0.0, 80.0, 10.0))]];
+    desk.os.pane_of(window, |pane| pane.picture = Some(crate::frame::Frame::filled(1000, 800, [250, 250, 250])));
+    desk.say("copy the text in this picture");
+    assert_eq!(*desk.os.clip.lock().unwrap(), "SALE 50%");
+}
+
+#[test]
+fn the_volume_is_set_exactly_and_put_back() {
+    let mut desk = desk(true);
+    *desk.os.loud.lock().unwrap() = 80;
+    for (said, percent) in [("set the volume to 50%", 50), ("volume 20 percent", 20), ("max volume", 100), ("turn the volume down to 5", 5)] {
+        desk.say(said);
+        assert_eq!(*desk.os.loud.lock().unwrap(), percent, "{said}");
+    }
+    desk.undo();
+    assert_eq!(*desk.os.loud.lock().unwrap(), 100);
+    assert!(commands::matching("set the volume to 500", &[], alerts::now()).is_none());
+}

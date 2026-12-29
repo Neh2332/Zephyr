@@ -14,7 +14,6 @@ use crate::pc::Shape;
 
 type Dot = (f64, f64);
 
-const STEP: Duration = Duration::from_millis(6);
 const RING: f32 = 0.38;
 const ARRIVE: f32 = 0.45;
 const FADE: f32 = 0.5;
@@ -23,6 +22,10 @@ const HALO: f32 = 20.0;
 const SPAN: f32 = 96.0;
 pub const LASTS: Duration = Duration::from_secs(30);
 
+fn carry(part: f64) -> f64 {
+    part - 6.0 * part.powi(3) + 8.0 * part.powi(4) - 3.0 * part.powi(5)
+}
+
 pub struct Pointer {
     pub spot: Dot,
     start: Dot,
@@ -30,20 +33,22 @@ pub struct Pointer {
     began: Instant,
     seconds: f64,
     bend: f64,
+    speed: Dot,
+    pushed: Dot,
     pub active: bool,
     pub moving: bool,
     pressed: Option<Instant>,
     pane: Option<Pane>,
     drawn: f32,
-    stepped: Option<Instant>,
 }
 
 impl Pointer {
     pub fn new(spot: Dot) -> Self {
-        Self { spot, start: spot, goal: spot, began: Instant::now(), seconds: 0.0, bend: 0.0, active: false, moving: false, pressed: None, pane: None, drawn: 0.0, stepped: None }
+        Self { spot, start: spot, goal: spot, began: Instant::now(), seconds: 0.0, bend: 0.0, speed: (0.0, 0.0), pushed: (0.0, 0.0), active: false, moving: false, pressed: None, pane: None, drawn: 0.0 }
     }
 
     pub fn travel(&mut self, goal: Dot, seconds: f64, straight: bool) {
+        self.pushed = if self.moving { self.speed } else { (0.0, 0.0) };
         (self.start, self.goal, self.began, self.seconds) = (self.spot, goal, Instant::now(), seconds);
         let far = (goal.0 - self.start.0).hypot(goal.1 - self.start.1);
         self.bend = if straight { 0.0 } else { (40.0 / far.max(1.0)).min(0.08) };
@@ -65,16 +70,9 @@ impl Pointer {
         }
     }
 
-    pub fn tick(&mut self, wake: &EventLoopProxy<Wake>, on: &ActiveEventLoop, theme: &Theme, scale: impl Fn((i32, i32)) -> f32, opacity: f32) -> Option<Instant> {
-        let due = self.stepped.filter(|_| self.moving || self.pressed.is_some()).map(|at| at + STEP).filter(|due| Instant::now() < *due);
-        if due.is_some() {
-            return due;
-        }
-        self.stepped = Some(Instant::now());
+    pub fn tick(&mut self, wake: &EventLoopProxy<Wake>, on: &ActiveEventLoop, theme: &Theme, scale: impl Fn((i32, i32)) -> f32, opacity: f32) -> bool {
         if self.moving {
-            let part = if self.seconds > 0.0 { self.began.elapsed().as_secs_f64() / self.seconds } else { 1.0 };
-            self.spot = along(self.start, self.goal, part, self.bend);
-            self.moving = part < 1.0;
+            self.go(self.began.elapsed().as_secs_f64());
         }
         let ring = self.ring();
         if ring >= 1.0 {
@@ -83,7 +81,22 @@ impl Pointer {
         if self.active {
             self.draw(wake, on, theme, scale((self.spot.0 as i32, self.spot.1 as i32)), ring, opacity);
         }
-        (self.moving || self.pressed.is_some()).then_some(self.stepped? + STEP)
+        self.moving || self.pressed.is_some()
+    }
+
+    fn at(&self, passed: f64) -> Dot {
+        let part = if self.seconds > 0.0 { (passed / self.seconds).min(1.0) } else { 1.0 };
+        let spot = along(self.start, self.goal, part, self.bend);
+        let carried = carry(part) * self.seconds;
+        (spot.0 + self.pushed.0 * carried, spot.1 + self.pushed.1 * carried)
+    }
+
+    fn go(&mut self, passed: f64) {
+        let (before, after) = (self.at((passed - 0.002).max(0.0)), self.at(passed + 0.002));
+        let long = passed + 0.002 - (passed - 0.002).max(0.0);
+        self.speed = ((after.0 - before.0) / long, (after.1 - before.1) / long);
+        self.spot = self.at(passed);
+        self.moving = passed < self.seconds;
     }
 
     fn draw(&mut self, wake: &EventLoopProxy<Wake>, on: &ActiveEventLoop, theme: &Theme, scale: f32, ring: f32, opacity: f32) {
@@ -433,6 +446,20 @@ impl Flight {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_goal_bends_the_way_without_a_stop() {
+        let mut pointer = Pointer::new((0.0, 0.0));
+        pointer.travel((1000.0, 0.0), 0.5, true);
+        pointer.go(0.25);
+        let (spot, speed) = (pointer.spot, pointer.speed);
+        assert!(speed.0 > 3000.0);
+        pointer.travel((1000.0, 600.0), 0.5, true);
+        pointer.go(0.005);
+        assert!((pointer.spot.0 - spot.0 - speed.0 * 0.005).abs() < 1.0, "{:?}", pointer.spot);
+        pointer.go(0.5);
+        assert!(!pointer.moving && (pointer.spot.0 - 1000.0).abs() < 0.01 && (pointer.spot.1 - 600.0).abs() < 0.01);
+    }
 
     fn shape(kind: &'static str, a: (i32, i32), b: (i32, i32), text: &str) -> Shape {
         Shape { kind, a, b, size: 0, text: text.into() }

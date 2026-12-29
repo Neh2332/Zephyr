@@ -172,9 +172,31 @@ pub fn muted() -> bool {
     }
 }
 
+pub fn volume() -> Option<u32> {
+    let part = |held: String| held.split_whitespace().nth(1).and_then(|part| part.parse::<f64>().ok()).map(|part| (part * 100.0).round() as u32);
+    said("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]).and_then(part).or_else(|| {
+        let held = said("pactl", &["get-sink-volume", "@DEFAULT_SINK@"])?;
+        held.split_whitespace().find_map(|word| word.strip_suffix('%')).and_then(|part| part.parse().ok())
+    })
+}
+
+pub fn set_volume(percent: u32) -> bool {
+    let to = format!("{percent}%");
+    said("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &to]).or_else(|| said("pactl", &["set-sink-volume", "@DEFAULT_SINK@", &to])).is_some()
+}
+
 pub fn mute(on: bool) {
     let to = if on { "1" } else { "0" };
     if said("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", to]).is_none() {
         said("pactl", &["set-sink-mute", "@DEFAULT_SINK@", to]);
     }
+}
+
+pub fn microphone_shared() -> bool {
+    let own = std::process::id().to_string();
+    let Some(listed) = said("pactl", &["list", "source-outputs"]) else { return false };
+    listed.split("Source Output #").skip(1).any(|one| {
+        let fact = |name: &str| one.lines().find_map(|line| line.trim().strip_prefix(name)?.trim_start().strip_prefix('=')).map(|held| held.trim().trim_matches('"').to_string()).unwrap_or_default();
+        fact("application.process.id") != own && one.contains("Corked: no") && !fact("media.name").to_lowercase().contains("peak detect") && !one.contains(".monitor") && !crate::tables::app::NOT_A_CALL.found(&fact("application.process.binary"))
+    })
 }

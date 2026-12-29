@@ -9,6 +9,8 @@ pub mod raster;
 pub mod settings;
 #[cfg(test)]
 mod shots;
+#[cfg(all(test, windows))]
+mod smooth;
 pub mod tray;
 pub mod widgets;
 
@@ -20,6 +22,7 @@ pub enum Wake {
     Tray(tray::Pick),
     Word(String),
     Summon,
+    Frame,
 }
 
 impl From<egui_winit::accesskit_winit::Event> for Wake {

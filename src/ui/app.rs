@@ -12,7 +12,7 @@ use winit::window::WindowId;
 
 use super::Wake;
 use super::bar::{DOWN, Deed, RADIUS, SHADOW, State, TALL, View, WIDTH};
-use super::motion::LIVELY;
+use super::motion::{Beat, LIVELY};
 use super::over::{Drawing, Flight, Pointer, Screen};
 use super::paint::rounded;
 use super::pane::{Kind, Pane, units};
@@ -72,6 +72,7 @@ pub struct App {
     rest: Option<Instant>,
     look_at: Instant,
     stepped: Instant,
+    beat: Beat,
     away: bool,
     tucked: bool,
     hidden: bool,
@@ -156,6 +157,7 @@ impl App {
             view: View::new(settings.word("theme"), settings.word("talk_key")),
             board: Board::new(agent.clone()),
             pointer: Pointer::new((((main.0 + main.2) / 2) as f64, (main.3 - 60) as f64)),
+            beat: Beat::new(wake.clone()),
             wake,
             agent,
             os,
@@ -859,6 +861,7 @@ impl App {
             }
             Tell::Notice(text) => self.notice(on, &text),
             Tell::Theme(name) => self.change("theme", json!(name)),
+            Tell::Set(key, value) => self.change(key, value),
             Tell::Clear => self.draw(on, Vec::new()),
             Tell::Quit => on.exit(),
             Tell::Aside(done) => {
@@ -906,6 +909,7 @@ impl App {
                 let ready = format!("{word}. Tap {} to turn listening on", self.settings.word("talk_key"));
                 self.say(on, self.os.prepare().unwrap_or(&ready), None);
             }
+            Tell::Written(_) | Tell::Aloud(_) => {}
             Tell::Say(text) => {
                 self.view.questioning = false;
                 self.view.set_state(State::Ready, "");
@@ -985,11 +989,11 @@ impl App {
         let now = Instant::now();
         let mut next = self.look_at;
         let mut until = |at: Instant| next = next.min(at);
-        let pulled = self.pull(on);
-        let opacity = if self.hidden { 0.0 } else { 1.0 };
-        self.pointer.tick(&self.wake, on, self.view.theme, |spot| scale_at(on, spot), opacity).into_iter().for_each(&mut until);
-        if pulled {
-            until(now + Duration::from_millis(6));
+        let (beat, opacity) = (self.beat.now(), if self.hidden { 0.0 } else { 1.0 });
+        let mut again = false;
+        if beat {
+            again |= self.pull(on);
+            again |= self.pointer.tick(&self.wake, on, self.view.theme, |spot| scale_at(on, spot), opacity);
         }
         if self.rest.is_some_and(|at| at <= now) {
             self.rest = self.pointer.moving.then_some(now + REST);
@@ -1004,7 +1008,7 @@ impl App {
                 self.draw(on, left);
             }
             self.drawing.tick(self.view.theme).into_iter().for_each(&mut until);
-            if let Some(flight) = &mut self.flight {
+            if let Some(flight) = self.flight.as_mut().filter(|_| beat) {
                 let going = flight.tick();
                 let landed = flight.just_landed() && !flight.away;
                 if !going {
@@ -1013,7 +1017,7 @@ impl App {
                 if landed {
                     self.show_bar();
                 }
-                until(now + Duration::from_millis(7));
+                again = true;
             }
         }
         if self.view.note.as_ref().is_some_and(|one| one.1 <= now) {
@@ -1051,7 +1055,7 @@ impl App {
                 }
             }
         }
-        self.bar_turn(on, now);
+        again |= self.bar_turn(on, now, beat);
         if self.room.as_ref().and_then(|room| room.window.as_ref()).is_some_and(|window| window.shown && window.due(now)) {
             self.draw_window(on);
         }
@@ -1066,16 +1070,19 @@ impl App {
         if let Some(room) = &self.room {
             std::iter::once(&room.bar).filter(|bar| bar.shown).chain(room.window.as_ref().filter(|one| one.shown)).chain(self.drawing.cards.iter().map(|one| &one.pane)).filter_map(|pane| pane.next).for_each(&mut until);
         }
+        if again || self.flight.is_some() {
+            self.beat.again();
+        }
         next = next.min(self.look_at);
         on.set_control_flow(ControlFlow::WaitUntil(next));
     }
 
-    fn bar_turn(&mut self, on: &ActiveEventLoop, now: Instant) {
+    fn bar_turn(&mut self, on: &ActiveEventLoop, now: Instant, beat: bool) -> bool {
         if self.room.as_ref().is_none_or(|room| !room.bar.shown) {
             for deed in std::mem::take(&mut self.view.deeds) {
                 self.act(on, deed);
             }
-            return;
+            return false;
         }
         if self.view.wide.goal != self.view.wanted_width() as f64 || self.view.tall.goal != self.view.measured as f64 {
             self.settle(on);
@@ -1084,11 +1091,11 @@ impl App {
         let moving = self.view.wide.moving() || self.view.tall.moving();
         if !moving && self.room.as_ref().is_some_and(|room| !room.bar.due(now)) {
             self.stepped = now;
-            return;
+            return false;
         }
         let passed = now.duration_since(self.stepped).as_secs_f64().min(0.03);
-        if moving && passed < 0.006 && self.room.as_ref().is_some_and(|room| !room.bar.due(now)) {
-            return;
+        if moving && !beat && self.room.as_ref().is_some_and(|room| !room.bar.due(now)) {
+            return true;
         }
         self.stepped = now;
         let still = !(self.view.wide.step(passed) | self.view.tall.step(passed));
@@ -1096,11 +1103,7 @@ impl App {
         for deed in std::mem::take(&mut self.view.deeds) {
             self.act(on, deed);
         }
-        let more = !still || self.view.wide.goal != self.view.wanted_width() as f64 || self.view.tall.goal != self.view.measured as f64;
-        if let Some(room) = &mut self.room && more {
-            let soon = now + Duration::from_millis(7);
-            room.bar.next = Some(room.bar.next.map_or(soon, |next| next.min(soon)));
-        }
+        !still || self.view.wide.goal != self.view.wanted_width() as f64 || self.view.tall.goal != self.view.measured as f64
     }
 }
 
@@ -1127,6 +1130,7 @@ impl ApplicationHandler<Wake> for App {
             Wake::Tell(tell) => self.told(on, tell),
             Wake::Tray(pick) => self.picked(on, pick),
             Wake::Summon => self.summon(on),
+            Wake::Frame => self.beat.came(),
             Wake::Word(word) => match word.as_str() {
                 "settings" => self.open_window(on, None),
                 "quit" => on.exit(),

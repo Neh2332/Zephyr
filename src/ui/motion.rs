@@ -1,4 +1,10 @@
 use std::sync::LazyLock;
+use std::sync::mpsc::{SyncSender, sync_channel};
+use std::time::Duration;
+
+use egui_winit::winit::event_loop::EventLoopProxy;
+
+use super::Wake;
 
 pub static LIVELY: LazyLock<bool> = LazyLock::new(lively);
 
@@ -56,6 +62,46 @@ impl Spring {
         }
         self.moving()
     }
+}
+
+pub struct Beat {
+    ask: SyncSender<()>,
+    asked: bool,
+}
+
+impl Beat {
+    pub fn new(wake: EventLoopProxy<Wake>) -> Self {
+        let (ask, asks) = sync_channel(1);
+        std::thread::spawn(move || {
+            while asks.recv().is_ok() {
+                next_frame();
+                if wake.send_event(Wake::Frame).is_err() {
+                    return;
+                }
+            }
+        });
+        Self { ask, asked: false }
+    }
+
+    pub fn came(&mut self) {
+        self.asked = false;
+    }
+
+    pub fn now(&self) -> bool {
+        !self.asked
+    }
+
+    pub fn again(&mut self) {
+        self.asked = self.asked || self.ask.try_send(()).is_ok();
+    }
+}
+
+fn next_frame() {
+    #[cfg(windows)]
+    if unsafe { windows::Win32::Graphics::Dwm::DwmFlush() }.is_ok() {
+        return;
+    }
+    std::thread::sleep(Duration::from_millis(7));
 }
 
 pub fn smooth(part: f64) -> f64 {

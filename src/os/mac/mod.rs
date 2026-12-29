@@ -297,4 +297,13 @@ impl System for Mac {
     fn mute(&self, on: bool) {
         script(&[&format!("set volume output muted {on}")], &[]);
     }
+    fn volume(&self) -> Option<u32> {
+        script(&["output volume of (get volume settings)"], &[])?.trim().parse().ok()
+    }
+    fn set_volume(&self, percent: u32) -> bool {
+        script(&[&format!("set volume output volume {percent}")], &[]).is_some()
+    }
+    fn microphone_shared(&self) -> bool {
+        super::mac_sound::others_listen()
+    }
 }

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use transcribe_cpp::{Model, RunOptions, Session, TimestampKind, TurnOptions, TurnSession, VadSession};
 
+use crate::echo::Cleaner;
 use crate::fault::{Fault, Res};
 use crate::fetch::{self, missing};
 use crate::later::{Later, Worker};
@@ -208,6 +209,7 @@ pub struct Manner {
     pub tidy: bool,
     pub names: Vec<String>,
     pub language: String,
+    pub clean: bool,
 }
 
 #[derive(Clone)]
@@ -248,6 +250,7 @@ struct Follow<'f> {
     level: &'f dyn Fn(f32),
     silence: f64,
     longest: f64,
+    closely: bool,
 }
 
 impl Voice {
@@ -258,7 +261,7 @@ impl Voice {
     pub fn with(ears: Arc<dyn Ears>, reader: Arc<dyn Reader>) -> Res<Self> {
         let detector = reader.detector()?;
         Ok(Self {
-            manner: Mutex::new(Manner { microphone: String::new(), silence: 0.8, tidy: true, names: Vec::new(), language: "en".into() }),
+            manner: Mutex::new(Manner { microphone: String::new(), silence: 0.8, tidy: true, names: Vec::new(), language: "en".into(), clean: false }),
             changed: AtomicBool::new(false),
             span: Mutex::new(None),
             tone: Mutex::new(None),
@@ -378,10 +381,10 @@ impl Voice {
         self.writer.give(move || reader.timed(&audio, &language)).get()
     }
 
-    pub fn follow(&self, desktop: &Desktop, off: &dyn Fn() -> bool, said: &dyn Fn(String), level: &dyn Fn(f32)) -> Res<()> {
+    pub fn follow(&self, desktop: &Desktop, closely: bool, off: &dyn Fn() -> bool, said: &dyn Fn(String), level: &dyn Fn(f32)) -> Res<()> {
         let mut detector = self.reader.detector()?;
         while !off() {
-            let text = self.follow_once(&mut || desktop.next(), off, detector.as_mut(), level)?;
+            let text = self.follow_once(&mut || desktop.next(), closely, off, detector.as_mut(), level)?;
             if !text.is_empty() && !off() {
                 said(tidy(&text));
             }
@@ -389,25 +392,34 @@ impl Voice {
         Ok(())
     }
 
-    fn follow_once(&self, next: Next, off: &dyn Fn() -> bool, detector: &mut dyn Detector, level: &dyn Fn(f32)) -> Res<String> {
-        self.take_in(next, off, true, detector, Some(Follow { level, silence: 0.6, longest: 25.0 }))
+    fn follow_once(&self, next: Next, closely: bool, off: &dyn Fn() -> bool, detector: &mut dyn Detector, level: &dyn Fn(f32)) -> Res<String> {
+        self.take_in(next, off, true, detector, Some(Follow { level, silence: if closely { 0.6 } else { 0.35 }, longest: 25.0, closely }))
     }
 
     fn clean(&self, text: String) -> String {
         if held(&self.manner).tidy { tidy(&text) } else { text }
     }
 
+    fn ear(&self) -> Res<impl FnMut() -> Res<Vec<f32>>> {
+        let manner = self.manner();
+        let (ear, mut cleaner) = ((self.source)(&manner.microphone)?, manner.clean.then(Cleaner::new));
+        Ok(move || {
+            let block = ear()?;
+            Ok(cleaner.as_mut().map(|cleaner| cleaner.clean(&block)).unwrap_or(block))
+        })
+    }
+
     pub fn listen(&self, off: &dyn Fn() -> bool) -> Res<String> {
-        let ear = (self.source)(&self.manner().microphone)?;
-        Ok(self.clean(self.until_quiet(&mut || ear(), off, false)?))
+        let mut ear = self.ear()?;
+        Ok(self.clean(self.until_quiet(&mut ear, off, false)?))
     }
 
     pub fn keep_listening(&self, off: &dyn Fn() -> bool, said: &dyn Fn(String)) -> Res<()> {
         while !off() {
             self.changed.store(false, Ordering::Relaxed);
-            let ear = (self.source)(&self.manner().microphone)?;
+            let mut ear = self.ear()?;
             while !off() && !self.changed.load(Ordering::Relaxed) {
-                let text = self.clean(self.until_quiet(&mut || ear(), off, true)?);
+                let text = self.clean(self.until_quiet(&mut ear, off, true)?);
                 if !text.is_empty() && !off() {
                     said(text);
                 }
@@ -425,7 +437,7 @@ impl Voice {
     fn take_in(&self, next: Next, off: &dyn Fn() -> bool, forever: bool, detector: &mut dyn Detector, theirs: Option<Follow>) -> Res<String> {
         detector.reset();
         let mine = theirs.is_none();
-        let longest = theirs.as_ref().map_or(LONGEST, |held| held.longest);
+        let (longest, closely) = theirs.as_ref().map_or((LONGEST, true), |held| (held.longest, held.closely));
         let (mut chunks, mut spoke, mut quiet, mut total, mut voiced) = (Vec::<Vec<f32>>::new(), false, 0.0, 0.0, 0);
         let (mut early, mut part, mut parted): (Option<Reading>, Option<Later<()>>, f64) = (None, None, 0.0);
         let mut manner = self.manner();
@@ -480,7 +492,7 @@ impl Voice {
         }
         let audio = chunks.concat();
         if !mine {
-            return Ok(self.words_in(audio, true));
+            return Ok(self.words_in(audio, closely));
         }
         let now = Instant::now();
         let ago = |seconds: f64| now.checked_sub(Duration::from_secs_f64(seconds)).unwrap_or(now);

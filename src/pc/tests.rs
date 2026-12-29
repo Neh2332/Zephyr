@@ -233,3 +233,16 @@ fn text_is_copied_from_a_page_without_claude_writing_it() {
     room.pc.do_key("ctrl+v").unwrap();
     assert!(parse_step("copy everything", alerts::now()).is_err());
 }
+
+#[test]
+fn a_window_goes_to_half_the_screen_and_back() {
+    let (mut room, window) = room("notepad.exe", "Notes", "put notes on the left half");
+    let (before, work) = (room.os.rect(window).unwrap(), room.pc.monitor_of(window).work);
+    room.pc.quick(&["move Notes to left half".into()], true).unwrap();
+    let middle = work.0 + (work.2 - work.0) / 2;
+    assert_eq!(room.os.rect(window).unwrap(), (work.0, work.1, middle, work.3));
+    room.pc.quick(&["move this to bottom right".into()], true).unwrap();
+    assert_eq!(room.os.rect(window).unwrap(), (middle, work.3 - (work.3 - work.1) / 2, work.2, work.3));
+    room.pc.quick(&["move this to left".into()], true).unwrap();
+    assert!(before != room.os.rect(window).unwrap());
+}

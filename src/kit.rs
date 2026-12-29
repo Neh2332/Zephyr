@@ -32,7 +32,7 @@ const fn needing(name: &'static str, group: &'static str, most: usize, least: us
     Tool { name, group, most, least, needs: Some(Re::new(needs, "i")) }
 }
 
-pub static TOOLS: [Tool; 57] = [
+pub static TOOLS: [Tool; 61] = [
     tool("find", "files", 1, 1),
     tool("search", "files", 1, 1),
     tool("open", "files", 1, 1),
@@ -90,6 +90,10 @@ pub static TOOLS: [Tool; 57] = [
     tool("command", "commands", 1, 1),
     tool("script", "scripts", 2, 2),
     tool("minecraft", "minecraft", 1, 1),
+    tool("grabtext", "words", 1, 0),
+    tool("savetext", "words", 1, 0),
+    tool("typetext", "words", 0, 0),
+    tool("fixtext", "words", 1, 1),
 ];
 
 pub fn bare(text: &str) -> String {

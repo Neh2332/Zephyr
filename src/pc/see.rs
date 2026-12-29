@@ -181,11 +181,7 @@ impl Pc {
     }
 
     pub fn do_copy(&mut self, action: &Step) -> Res<()> {
-        let window = self.guard()?;
-        if self.locked() {
-            return refused(HIDDEN);
-        }
-        let place = self.place(window, true);
+        let place = self.open_place()?;
         let flat = |text: &str| squish(text).to_lowercase();
         let (first, last) = (flat(action["first"].as_str().unwrap_or("")), flat(action["last"].as_str().unwrap_or("")));
         let whole = self.words_whole().join("\n");
@@ -197,14 +193,40 @@ impl Pc {
             return wrong(format!("\"{}\" doesn't come after that. Use read to see its words", cut(&last, 60)));
         };
         let text = lines[from..=upto].join("\n");
-        self.shield.saw(&place, &shield::clean(&text));
-        if !self.os.set_clipboard(&text) {
+        let count = self.take_text(place, &text)?;
+        self.remarks.push(format!("Copied {count} lines. key ctrl+v pastes them."));
+        Ok(())
+    }
+
+    pub fn take_text(&mut self, place: Place, text: &str) -> Res<usize> {
+        if text.is_empty() {
+            return wrong("There's no text there that can be copied");
+        }
+        self.shield.saw(&place, &shield::clean(text));
+        if !self.os.set_clipboard(text) {
             return wrong("The clipboard is busy");
         }
         self.shield.copied = Some((place, "copy".into()));
         self.note_kind(Kind::Safe);
-        self.remarks.push(format!("Copied {} lines. key ctrl+v pastes them.", upto - from + 1));
-        Ok(())
+        Ok(text.lines().count())
+    }
+
+    fn open_place(&mut self) -> Res<Place> {
+        let window = self.guard()?;
+        if self.locked() { refused(HIDDEN) } else { Ok(self.place(window, true)) }
+    }
+
+    pub fn text_here(&mut self) -> Res<(Place, String)> {
+        let place = self.open_place()?;
+        let text = self.words_whole().join("\n");
+        if text.trim().is_empty() { self.text_pictured() } else { Ok((place, text)) }
+    }
+
+    pub fn text_pictured(&mut self) -> Res<(Place, String)> {
+        let place = self.open_place()?;
+        let Some(shown) = self.portrait(self.window) else { return wrong("I can't see that window") };
+        let lines: Vec<String> = self.os.read_words(&shown).iter().map(|line| line.iter().map(|word| word.0.as_str()).collect::<Vec<_>>().join(" ")).collect();
+        Ok((place, lines.join("\n")))
     }
 
     pub fn words_on_page(&mut self) -> Vec<String> {

@@ -126,6 +126,10 @@ fn parse_move(rest: &str) -> Res<Step> {
         };
         return Ok(step("bar", json!({ "to": place })));
     }
+    static TILE: std::sync::LazyLock<Re> = std::sync::LazyLock::new(|| Re::of(format!("(.+?) to ((?:left|right|top|bottom) half|(?:left|right|center) third|(?:top|bottom) (?:left|right)|center|full)(?: on ({NAMED})(?: monitor)?)?"), "i"));
+    if let Some(found) = TILE.full(rest) {
+        return Ok(step("move", json!({ "text": found.at(1), "tile": found.at(2).to_lowercase(), "to": found.at(3) })));
+    }
     static WINDOW: std::sync::LazyLock<Re> = std::sync::LazyLock::new(|| Re::of(format!("(.+?)(?: from ({NAMED})(?: monitor)?)? to ({NAMED})(?: monitor)?"), "i"));
     match WINDOW.full(rest) {
         Some(found) => Ok(step("move", json!({ "text": found.at(1), "from": found.get(2), "to": found.at(3) }))),
@@ -230,6 +234,10 @@ pub fn parse_step(line: &str, now: chrono::NaiveDateTime) -> Res<Step> {
                 made.insert("hold".into(), json!(hold));
             }
             made
+        }
+        "volume" if !words.is_empty() => {
+            let Some(percent) = words[0].trim_end_matches('%').parse::<u64>().ok().filter(|percent| *percent <= 100) else { return wrong("Write it like: volume 50") };
+            step("volume", json!({ "amount": percent }))
         }
         "move" => parse_move(rest)?,
         "at" => step("at", json!({ "alert": alerts::written(rest, now).map_err(crate::fault::Fault::Wrong)?.json() })),

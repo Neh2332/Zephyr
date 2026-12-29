@@ -14,6 +14,9 @@ impl Brain {
         let words = request.to_lowercase();
         let planned = self.pc.plan.as_ref().filter(|plan| plan.words == crate::py::trim(&words, " .") && clock() - plan.at < 5.0).map(|plan| plan.found.clone());
         let mut found = planned.or_else(|| commands::matching(request, &apps, now));
+        if found.is_none() && clock() - self.last_quick.1 < 60.0 {
+            found = crate::closely::once_more(said, &self.last_quick.0);
+        }
         if found.is_none() && self.pc.routine == "tab" && BROWSERS.contains(&self.pc.exe(self.pc.window()).as_str()) {
             let bare = commands::plain(&commands::FILLER.sub("", said));
             if rx!(r"(?:close|remove|delete|get rid of) (?:(?:this|that|the|my|current|active) )?tab").is(&bare) {
@@ -108,6 +111,19 @@ impl Brain {
                 });
                 tell(Tell::Theme(name));
             }
+            Order::Set(key, value) => {
+                let was = store::load_settings()[key].clone();
+                let back = tell.clone();
+                self.pc.jot("Changing a setting", "").lock().unwrap().sure(true, move |_| {
+                    back(Tell::Set(key, was.clone()));
+                    Ok(())
+                });
+                tell(Tell::Set(key, value));
+            }
+            Order::Aloud => match self.pc.selection() {
+                Ok(text) if !text.trim().is_empty() => tell(Tell::Aloud(text)),
+                _ => return Ok(String::new()),
+            },
             Order::Call(on) => tell(Tell::CallMode(on)),
             Order::Mind(on) => tell(Tell::MindMode(on)),
             Order::History => tell(Tell::History),
@@ -129,6 +145,7 @@ impl Brain {
                     self.unlearn(&said);
                     return Ok(String::new());
                 }
+                self.last_quick = (steps.clone(), clock());
                 if steps.iter().any(|step| step.starts_with("tool ")) {
                     reply = kit::told(&self.pc.remarks);
                 }
@@ -139,6 +156,12 @@ impl Brain {
         self.remember(cut(request, 160), &reply);
         self.untold.push(format!("{} ({reply})", cut(request, 80)));
         Ok(reply)
+    }
+
+    pub fn dictate(&mut self, steps: &[String]) -> String {
+        let front = self.pc.front();
+        self.pc.aim(front);
+        self.pc.quick(steps, true).unwrap_or_else(|_| "I couldn't type that here".into())
     }
 
     pub(super) fn keep_track(&mut self, order: &Order, reply: String) -> String {

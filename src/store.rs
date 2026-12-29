@@ -73,7 +73,7 @@ pub fn defaults() -> Value {
         "speed": "Balanced", "theme": "Dark", "shortcut": "Ctrl+Shift+Space", "talk_key": if cfg!(target_os = "macos") { "Right Alt" } else { "Right Ctrl" },
         "instructions": "", "place": null, "microphone": "", "silence": "Normal", "tidy_speech": true, "instant": true, "flow": true, "live_context": true,
         "screenshots": "When needed", "chime": true, "hearing": "Best", "learn": true, "only_mine": true, "claude": "plan", "language": "English", "words": "",
-        "mail": "Gmail", "careful": false, "ask_first": true, "direct_sends": false, "log": true,
+        "mail": "Gmail", "careful": false, "speak": false, "speaker": "Easton", "ask_first": true, "direct_sends": false, "log": true,
     })
 }
 
@@ -86,6 +86,7 @@ pub fn choices(key: &str) -> Vec<&'static str> {
         "silence" => SILENCE.iter().map(|one| one.0).collect(),
         "screenshots" => SCREENSHOTS.to_vec(),
         "hearing" => HEARING.to_vec(),
+        "speaker" => crate::speak::VOICES.to_vec(),
         "claude" => vec!["plan", "key"],
         "language" => NAMES.iter().map(|one| one.0).collect(),
         "mail" => vec!["Gmail", "Outlook", "Outlook for work"],

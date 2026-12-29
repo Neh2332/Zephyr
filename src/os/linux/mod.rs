@@ -405,4 +405,13 @@ impl System for Linux {
     fn mute(&self, on: bool) {
         apps::mute(on);
     }
+    fn volume(&self) -> Option<u32> {
+        apps::volume()
+    }
+    fn set_volume(&self, percent: u32) -> bool {
+        apps::set_volume(percent)
+    }
+    fn microphone_shared(&self) -> bool {
+        apps::microphone_shared()
+    }
 }

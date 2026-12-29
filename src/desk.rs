@@ -338,7 +338,7 @@ fn page_name(title: &str) -> String {
     rx!(r"\s+[-\u{2013}\u{2014}]\s+[^-\u{2013}\u{2014}]*$").sub("", title)
 }
 
-fn page_now(pc: &mut Pc) -> Res<(String, String)> {
+pub fn page_now(pc: &mut Pc) -> Res<(String, String)> {
     let found = pc.scan();
     let Some(address) = found.iter().map(|one| &one.1).find(|one| one.kind == "document" && rx!("https?://").starts(&one.value)).map(|one| one.value.clone()) else { return wrong("Open the page the fact comes from first") };
     let window = pc.window();

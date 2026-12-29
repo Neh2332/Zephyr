@@ -33,7 +33,7 @@ impl Ears for AgentEars {
         self.with(|agent| agent.on_partly(&text));
     }
     fn follows(&self) -> bool {
-        self.with(|agent| agent.can_start())
+        self.with(|agent| agent.can_start() || agent.mouth().is_some_and(|mouth| mouth.speaking()))
     }
     fn urgent(&self, text: &str) -> bool {
         self.with(|agent| agent.urgent(text))
@@ -58,6 +58,7 @@ impl Agent {
         self.aside(|agent| agent.watch_taps());
         self.aside(|agent| agent.prepare());
         self.aside(|agent| agent.keep_time());
+        self.aside(|agent| agent.keep_company());
         self.aside(|_| {
             safe::trim_log();
             if store::DATA.exists() && !crate::os::lock_folder(&store::DATA) {
@@ -210,6 +211,7 @@ impl Agent {
 
     pub(super) fn fire(&self, kind: &str, text: &str, alarm: bool) {
         if kind == "tell" {
+            self.speak(text);
             self.show(if alarm { Tell::Alarm(text.into()) } else { Tell::News(text.into()) });
             return;
         }

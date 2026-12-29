@@ -654,6 +654,10 @@ impl Board {
             let now = self.settings.word("microphone").to_string();
             let names = std::iter::once(SYSTEM_MIC.to_string()).chain(self.microphones.clone()).collect();
             self.choose(ui, "Microphone", &format!("{SYSTEM_MIC} follows whatever you plug in."), "microphone", if now.is_empty() { SYSTEM_MIC } else { &now }, names, SYSTEM_MIC);
+            self.flip(ui, "Read answers aloud", &format!("Answers and questions are spoken on {HERE}, without tokens. Talk over it and it stops. It never takes its own voice for yours."), "speak");
+            if self.settings.on("speak") {
+                self.pick(ui, "Voice", "Pick one to hear it.", "speaker");
+            }
             let spoken = self.settings.word("language").to_string();
             self.choose(ui, "Language you speak", "Any language but English needs the Best model, and everything you say while listening is on goes to Claude, so it uses more tokens.", "language", &spoken, store::choices("language").into_iter().map(String::from).collect(), "");
             let help = format!("Names and job words Zephyr should spell right in English, with commas between them. They stay on {HERE}.");
@@ -667,7 +671,7 @@ impl Board {
             self.pick(ui, "Understanding", "Best hears mumbled and half-said words much better and uses about 1.7 GB of graphics memory. Light frees that up for games.", "hearing");
             self.pick(ui, "Listening key", "Turns listening on and off. While it's on, Zephyr does what you say.", "talk_key");
             self.pick(ui, "Wait after you stop talking", "Zephyr answers sooner when a sentence sounds finished, and waits longer when you stop halfway.", "silence");
-            self.flip(ui, "Skip talk that isn't for me", &format!("Tells requests from ordinary talk on {HERE}, without tokens. Say \"Zephyr\" first and it always listens. What it skipped is in History until Zephyr closes. It also notes how your voice sounds as a few numbers, never the sound itself, so it can learn your tone later."), "only_mine");
+            self.flip(ui, "Skip talk that isn't for me", &format!("Tells requests from talk with other people on {HERE}, without tokens. On a call or in game chat it also listens to what your friend says, so it can tell who you are answering. Say \"Zephyr\" first and it always listens. What it skipped is in History until Zephyr closes. It also notes how your voice sounds as a few numbers, never the sound itself, so it can learn your tone later."), "only_mine");
             self.flip(ui, "Leave out um and uh", "Removes filler words before the request is sent.", "tidy_speech");
             let name = if self.testing { "Stop" } else { "Test" };
             if press(ui, theme, "Test your microphone", &self.heard, Press::words(name, name).size(34.0)) {

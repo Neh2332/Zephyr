@@ -205,11 +205,11 @@ fn talk_that_is_not_for_zephyr_is_dropped() {
         room.agent.on_speech(said);
     }
     assert!(room.began().is_empty());
-    for said in ["yeah fill in this form", "it's too loud", "the second one", "reply to Sam and say I'll be there at five"] {
+    for said in ["yeah fill in this form", "it's too loud", "the second one", "reply to Sam and say I'll be there at five", "can you look through this page to find the price"] {
         room.agent.on_speech(said);
         room.settle();
     }
-    assert_eq!(room.began().len(), 4);
+    assert_eq!(room.began().len(), 5);
     let skipped = held(&room.agent.ear).skipped.back().unwrap().clone();
     room.agent.was_mine(&skipped);
     assert_eq!(room.began().last(), Some(&skipped.text));
@@ -393,4 +393,151 @@ fn only_a_reminder_offers_ten_more_minutes() {
 
 pub(crate) fn spare(changes: &[(&str, serde_json::Value)]) -> Arc<Agent> {
     room_with(changes).agent
+}
+
+impl Room {
+    fn talks(&self) -> (Arc<Mouth>, Arc<Mutex<Vec<String>>>) {
+        let (mouth, said) = crate::speak::tests::mouth();
+        let mouth = Arc::new(mouth);
+        *held(&self.agent.mouth) = Some(mouth.clone());
+        self.agent.settings_mut("speak", true.into());
+        (mouth, said)
+    }
+
+    fn just_now(&self, mouth: &Mouth) {
+        crate::speak::tests::playing(mouth);
+        let now = Instant::now();
+        *held(&self.agent.voice().unwrap().span) = Some((now - Duration::from_millis(50), now));
+    }
+
+    fn friend(&self, text: &str) {
+        self.os.shared.store(true, Ordering::Relaxed);
+        held(&self.agent.company).shared = true;
+        self.agent.friend_said(text);
+    }
+}
+
+#[test]
+fn answers_are_read_out_and_quiet_work_is_not() {
+    let room = room();
+    let (_mouth, said) = room.talks();
+    room.agent.on_speech("What time is it in Tokyo?");
+    room.settle();
+    until("the answer", || !held(&said).is_empty());
+    assert_eq!(held(&said).join(" "), "Did What time is it in Tokyo?");
+    room.agent.on_speech("Open Paint.");
+    room.settle();
+    assert_eq!(held(&said).len(), 1);
+}
+
+#[test]
+fn its_own_voice_is_never_a_request_and_talking_over_it_stops_it() {
+    let room = room();
+    let (mouth, _) = room.talks();
+    mouth.say("You can open Paint and pick the second brush.");
+    room.just_now(&mouth);
+    room.agent.on_partly("open Paint and pick");
+    assert!(mouth.speaking());
+    room.agent.on_speech("Open Paint and pick the second brush.");
+    assert!(room.began().is_empty());
+    room.agent.on_partly("close the browser");
+    crate::speak::tests::play(&mouth, 4800);
+    assert!(!mouth.speaking());
+    mouth.say("Here is a long answer.");
+    room.just_now(&mouth);
+    room.agent.on_speech("Okay, that's enough.");
+    crate::speak::tests::play(&mouth, 4800);
+    assert!(room.began().is_empty() && !mouth.speaking());
+    room.agent.on_speech("Open Notepad.");
+    assert_eq!(room.began(), ["Open Notepad."]);
+}
+
+#[test]
+fn on_a_call_only_what_is_meant_for_zephyr_gets_through() {
+    let room = room();
+    for (friend, said) in [
+        ("are you still coming over tonight", "Yeah, I'll be there around seven."),
+        ("which one do you want", "The second one."),
+        ("did you see the game last night", "Bro, that last goal was insane."),
+        ("can you send me the notes", "Yeah, I'll send them to you later."),
+        ("what time is it over there", "It's like almost midnight."),
+    ] {
+        room.friend(friend);
+        room.agent.on_speech(said);
+    }
+    assert!(room.began().is_empty(), "{:?}", room.began());
+    for said in ["Open Notepad.", "Turn the volume down a bit.", "What's the weather tomorrow in Toronto?", "Zephyr, the second one."] {
+        room.friend("yeah I was thinking the same thing");
+        room.agent.on_speech(said);
+        room.settle();
+    }
+    assert_eq!(room.began().len(), 4);
+}
+
+#[test]
+fn its_name_alone_makes_the_next_line_a_request() {
+    let room = room();
+    room.friend("which one do you want");
+    room.agent.on_speech("Zephyr.");
+    assert!(room.began().is_empty());
+    room.agent.on_speech("The second one.");
+    assert_eq!(room.began(), ["The second one."]);
+}
+
+#[test]
+fn dictation_types_every_word_until_it_is_told_to_stop() {
+    let room = room();
+    room.agent.on_speech("Start dictating.");
+    room.agent.on_speech("Open the door for the cat.");
+    room.agent.on_speech("We should leave by seven.");
+    room.agent.on_speech("Scratch that.");
+    room.agent.on_speech("Stop dictating.");
+    room.settle();
+    assert!(room.began().is_empty());
+    assert_eq!(room.os.typed(), "Open the door for the cat. ");
+    room.agent.on_speech("Open Notepad.");
+    assert_eq!(room.began(), ["Open Notepad."]);
+}
+
+#[test]
+#[ignore = "needs the speech models"]
+fn a_whole_call_with_real_voices() {
+    let talk = [
+        ("Hey, are you coming over later?", "Yeah, I should be there around eight.", false),
+        ("Nice, bring some snacks.", "Zephyr, remind me at seven to buy snacks.", true),
+        ("Did you finish that essay?", "Not yet, I still have two pages left.", false),
+        ("What are you writing about?", "Open my essay in Word.", true),
+        ("That sounds rough.", "It's fine, I work better at night anyway.", false),
+        ("Want to play something?", "Sure, which game?", false),
+        ("Maybe Minecraft.", "Turn the music down a little.", true),
+        ("Can you hear me okay?", "Yeah, you sound fine.", false),
+        ("My laptop keeps freezing.", "Did you try restarting it?", false),
+        ("I did, twice.", "What's the best way to fix a laptop that keeps freezing?", true),
+        ("Okay, I have to go eat.", "Alright, talk to you later.", false),
+        ("See you.", "Close Discord.", true),
+    ];
+    let mut voice = Voice::new(Arc::new(Quiet)).unwrap();
+    let room = room();
+    let mut wrong = Vec::new();
+    for (friend, mine, for_zephyr) in talk {
+        let sound = Mutex::new(crate::speak::spoken_by("Micah", mine).chunks_exact(512).map(<[f32]>::to_vec).collect::<VecDeque<_>>());
+        let sound = Arc::new(sound);
+        voice.source = Box::new(move |_| {
+            let sound = sound.clone();
+            Ok(Box::new(move || Ok(held(&sound).pop_front().unwrap_or(vec![0.0; 512]))))
+        });
+        let began = Instant::now();
+        let heard = voice.listen(&|| false).unwrap();
+        let took = began.elapsed();
+        room.friend(friend);
+        let before = held(&room.ran).len();
+        room.agent.on_speech(&heard);
+        room.settle();
+        let done = held(&room.ran).len() > before;
+        println!("{} {heard:?} after {friend:?}, heard in {took:?}", if done { "DOES   " } else { "ignores" });
+        if done != for_zephyr {
+            wrong.push(mine);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
 }

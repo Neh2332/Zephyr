@@ -96,6 +96,15 @@ pub static SPOKEN: LazyLock<Vec<Said>> = LazyLock::new(|| {
         (format!(r"(?:resize|shrink|scale)(?: down)? (?P<f>{pics}) (?:to|by) (?P<h>[\w %]+)"), |m| Some(format!("resize | {} | {}", m.name("f"), m.name("h")))),
         (format!(r"crop (?P<f>{pics}) (?:to|into)(?: an?)? (?P<h>square|portrait|vertical|wide|landscape|\d+ ?(?:by|x|:) ?\d+)s?"), |m| Some(format!("crop | {} | {}", m.name("f"), m.name("h")))),
         (format!(r"(?:remove|cut out|take out|delete)(?: the)? backgrounds? (?:from|of|on|in) (?P<f>{pics})"), |m| Some(format!("cutout | {}", m.name("f")))),
+        (r"copy (?:all (?:of )?)?(?:the |this |my )?(?:link|url|address|web address)(?: (?:of|to|for|from) (?:this|the) (?:page|site|website|tab|video))?|copy (?:this|the) (?:page|site|website|tab|video)(?:'?s)? (?:link|url|address)".into(), |_| Some("grabtext | link".into())),
+        (r"copy (?:all (?:of )?)?(?:the )?(?:text|words|writing|everything) (?:on|in|from|inside|off) (?:this|the|my) (?P<w>page|site|website|window|tab|article|screen|picture|image|photo|video)|copy (?:the|this) (?:whole|entire) (?P<v>page|window|article)".into(), |m| {
+            let pictured = ["screen", "picture", "image", "photo", "video"].contains(&m.name("w"));
+            Some(format!("grabtext | {}", if pictured { "screen" } else { "page" }))
+        }),
+        (r"copy (?:all (?:of )?)?(?:the )?(?:text|words|everything) (?:in|from|inside|of) (?P<f>[^|]+)".into(), |m| Some(m.name("f")).filter(|name| crate::words::a_file(name)).map(|name| format!("grabtext | {name}"))),
+        (r"save (?:what i(?:'ve| have)? copied|the copied text|my clipboard|the clipboard)(?: (?:as|to|in|into)(?: a file)?(?: called| named)? (?P<n>[^|]+))?".into(), |m| Some(format!("savetext | {}", m.name("n")))),
+        (r"(?:type|retype)(?: out)? (?:what i(?:'ve| have)? copied|the copied text|my clipboard|the clipboard)".into(), |_| Some("typetext".into())),
+        (r"(?:count (?:the )?words (?:in|of) |how many words (?:are )?(?:in|is) )(?:what i(?:'ve| have)? copied|the copied text|my clipboard|the clipboard)".into(), |_| Some("fixtext | count".into())),
         (r"(?:in|on) minecraft,? (?P<a>[^|]+)|(?P<b>[^|]+?) (?:in|on) minecraft|(?P<c>stop)(?: playing)? minecraft".into(), |m| crate::minecraft::jobs(m.first_of(&["a", "b", "c"])).map(|jobs| format!("minecraft | {jobs}"))),
         (r"run (?:the |this )?(?:command|terminal command) (?P<c>[^|]+)".into(), |m| Some(format!("command | {}", m.name("c")))),
     ];

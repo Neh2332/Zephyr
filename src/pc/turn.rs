@@ -56,6 +56,24 @@ impl Pc {
         }
     }
 
+    pub fn do_volume(&mut self, percent: u32) -> Res<()> {
+        let before = self.os.volume();
+        if !self.os.set_volume(percent) {
+            return wrong("The volume couldn't be changed");
+        }
+        if percent > 0 && self.os.muted() {
+            self.os.mute(false);
+        }
+        if let Some(before) = before {
+            self.note_sure(true, move |pc| {
+                pc.os.set_volume(before);
+                Ok(())
+            });
+        }
+        self.remarks.push(format!("The volume is at {percent}%."));
+        Ok(())
+    }
+
     pub fn is_full(&self) -> bool {
         let now = self.front();
         self.os.covers_screen(self.window) || now != 0 && self.os.pid(now) == self.pid && self.os.covers_screen(now)

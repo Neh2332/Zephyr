@@ -337,8 +337,14 @@ impl Pc {
         }
         let notches = action["amount"].as_f64().unwrap_or(5.0).clamp(-30.0, 30.0);
         self.holding(&holds_of(action), |pc, flags| {
-            pc.sent();
-            pc.os.mouse(target, Mouse::Wheel { notches }, spot, flags);
+            let parts = if cfg!(target_os = "linux") { 1 } else { notches.abs().round().clamp(1.0, 8.0) as usize };
+            for part in 0..parts {
+                if part > 0 {
+                    pc.pause(0.01)?;
+                }
+                pc.sent();
+                pc.os.mouse(target, Mouse::Wheel { notches: notches / parts as f64 }, spot, flags);
+            }
             pc.sent();
             Ok(())
         })?;

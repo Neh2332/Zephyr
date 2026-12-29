@@ -1,4 +1,7 @@
+use crate::re::Re;
+
 pub static VERSION: &'static str = "1.0.0";
+pub static NOT_A_CALL: Re = Re::new(r"broadcast|obs\d*\.exe|^obs$|sonar|steelseries|voicemeeter|krisp|wave ?link|wispr|handy|superwhisper|rtx ?voice|audiodg|nahimic|shadowplay|medal|sharex|snipping|voice ?access|speechruntime|zephyr", "i");
 pub static ESC: i64 = 27;
 pub static WELCOME: &'static [(&'static str, &'static str)] = &[
     ("1", "Updated"),

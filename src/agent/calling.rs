@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use super::{Agent, Start, held};
@@ -10,7 +9,7 @@ use crate::commands;
 use crate::later::{Later, Worker};
 use crate::mastermind::{self, Door, Partner, Session};
 use crate::pc::Stop;
-use crate::sound::{self, Desktop};
+use crate::sound::Desktop;
 use crate::tables::mastermind::HEADS;
 use crate::tell::Tell;
 
@@ -102,37 +101,13 @@ impl Agent {
     }
 
     fn follow_call(&self, call: &Call, ended: &Arc<Stop>) {
-        let Some(voice) = self.voice() else { return };
-        let mut failed = 0;
-        while !ended.is_set() && failed < 4 {
-            let worked = Desktop::open().and_then(|heard| {
-                if ended.is_set() {
-                    return Ok(());
-                }
-                held(&self.calling).desktop = Some(heard.desktop.clone());
-                let moved = Arc::new(AtomicBool::new(false));
-                let (over, gone, desktop, using) = (ended.clone(), moved.clone(), heard.desktop.clone(), heard.speaker.clone());
-                std::thread::spawn(move || {
-                    while !gone.load(Ordering::Relaxed) && !over.wait(1.0) {
-                        if !desktop.working() || sound::speaker() != using {
-                            gone.store(true, Ordering::Relaxed);
-                        }
-                    }
-                });
-                let followed = voice.follow(&heard.desktop, &|| ended.is_set() || moved.load(Ordering::Relaxed), &|text| call.add("Them", &text), &|level| self.show(Tell::Them(level)));
-                moved.store(true, Ordering::Relaxed);
-                followed
-            });
-            match worked {
-                Ok(()) => failed = 0,
-                Err(error) => {
-                    eprintln!("Desktop audio failed: {error}");
-                    failed += 1;
-                    ended.wait(1.0);
-                }
+        let opened = |desktop: &Arc<Desktop>| held(&self.calling).desktop = Some(desktop.clone());
+        let heard = self.follow_desktop(ended, Some(&opened), &|text| {
+            if self.friend_said(&text) {
+                call.add("Them", &text);
             }
-        }
-        if failed > 0 {
+        }, &|level| self.show(Tell::Them(level)));
+        if !heard {
             self.notice("I can't hear your desktop audio, so the notes will only have your side");
         }
     }

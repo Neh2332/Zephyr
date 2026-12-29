@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -49,6 +49,14 @@ pub fn rect(window: Window) -> Option<Rect> {
     let mut found = RECT::default();
     unsafe { GetWindowRect(hwnd(window), &mut found) }.ok()?;
     Some(edges(found))
+}
+
+pub fn margin(window: Window) -> Rect {
+    let mut seen = RECT::default();
+    let known = unsafe { DwmGetWindowAttribute(hwnd(window), DWMWA_EXTENDED_FRAME_BOUNDS, &mut seen as *mut _ as *mut c_void, size_of::<RECT>() as u32) };
+    let Some(whole) = rect(window).filter(|_| known.is_ok()) else { return (0, 0, 0, 0) };
+    let edge = |far: i32| if (0..=24).contains(&far) { far } else { 0 };
+    (edge(seen.left - whole.0), edge(seen.top - whole.1), edge(whole.2 - seen.right), edge(whole.3 - seen.bottom))
 }
 
 pub fn pid(window: Window) -> u32 {
@@ -236,9 +244,17 @@ pub fn settle(spot: &Placement) {
 }
 
 pub fn move_maximized(window: Window, start: &Monitor, end: &Monitor) {
-    unfold(window);
-    place(window, new_rect(rect(window).unwrap_or(start.work), start, end));
-    show(window, SW_MAXIMIZE);
+    let was_big = placed(window).is_some_and(|held| held.showCmd == SW_SHOWMAXIMIZED.0 as u32);
+    if let Some(mut held) = placed(window) {
+        let normal = held.rcNormalPosition;
+        let to = new_rect((normal.left, normal.top, normal.right, normal.bottom), start, end);
+        held.rcNormalPosition = RECT { left: to.0, top: to.1, right: to.2, bottom: to.3 };
+        held.showCmd = SW_SHOWNOACTIVATE.0 as u32;
+        let _ = unsafe { SetWindowPlacement(hwnd(window), &held) };
+    }
+    if was_big {
+        show(window, SW_MAXIMIZE);
+    }
 }
 
 pub fn close(window: Window) {

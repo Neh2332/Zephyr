@@ -84,6 +84,24 @@ impl Pc {
         self.weigh_text(&pasted, window, None)
     }
 
+    pub fn selection(&mut self) -> Res<String> {
+        let window = self.guard()?;
+        if self.is_terminal(window) {
+            return wrong("That can't be read from a terminal");
+        }
+        let before = self.os.clipboard();
+        self.os.set_clipboard("");
+        let copied = self.press(&[17, 67]);
+        let until = clock() + 0.6;
+        let mut found = String::new();
+        while copied.is_ok() && found.is_empty() && clock() < until {
+            self.pause(0.02)?;
+            found = self.os.clipboard();
+        }
+        self.os.set_clipboard(&before);
+        copied.map(|()| found)
+    }
+
     fn go_to_box(&self, node: &Handle) -> Res<()> {
         let Some((left, top, right, bottom)) = node.rect() else { return Ok(()) };
         let pointer = *self.shared.pointer.lock().unwrap();

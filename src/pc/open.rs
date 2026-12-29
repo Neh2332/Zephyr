@@ -308,7 +308,7 @@ impl Pc {
     }
 
     pub fn do_move(&mut self, action: &Step) -> Res<()> {
-        let word = |key: &str| action[key].as_str().unwrap_or("");
+        let word = |key: &str| action.get(key).and_then(serde_json::Value::as_str).unwrap_or("");
         let (among, name) = (self.os.monitors(), word("text").to_lowercase());
         let here = self.monitor_of(self.window);
         let source = if word("from").is_empty() { None } else { Some(monitors::pick(word("from"), Some(here), &among).map_err(Fault::Wrong)?) };
@@ -331,7 +331,16 @@ impl Pc {
             pc.put_back(&spots);
             Ok(())
         });
-        for window in &chosen {
+        let tile = word("tile");
+        for window in chosen.iter().filter(|_| !tile.is_empty()) {
+            if self.is_vault(*window) {
+                return refused("Password managers are off limits.");
+            }
+            let here = self.monitor_of(*window);
+            let target = if word("to").is_empty() { here } else { monitors::pick(word("to"), Some(here), &among).map_err(Fault::Wrong)? };
+            self.fit(*window, tile, &target)?;
+        }
+        for window in chosen.iter().filter(|_| tile.is_empty()) {
             let start = self.monitor_of(*window);
             let target = match end {
                 Some(target) => target,
@@ -346,6 +355,12 @@ impl Pc {
             }
             if start != target {
                 self.carry(*window, &start, &target)?;
+                if !self.landed(*window, &target)? {
+                    self.os.move_maximized(*window, &start, &target);
+                    if !self.landed(*window, &target)? {
+                        return wrong(format!("{} stayed on its monitor. It may be blocking being moved", cut(&self.os.title(*window), 60)));
+                    }
+                }
             }
         }
         if name != "all" {
@@ -359,6 +374,48 @@ impl Pc {
             self.reach(users);
         }
         Ok(())
+    }
+
+    fn fit(&self, window: Window, tile: &str, target: &Monitor) -> Res<()> {
+        let first = self.os.rect(window).unwrap_or_default();
+        self.glide(((first.0 + first.2).div_euclid(2), first.1 + 14), false)?;
+        let spot = self.os.placement(window).unwrap_or(Placement { window, rect: first, maximized: false, minimized: false });
+        if tile == "full" {
+            let rect = if self.monitor_of(window) == *target { first } else { monitors::tile("center", target.work, first) };
+            self.settle(&Placement { rect, maximized: true, minimized: false, ..spot });
+            return Ok(());
+        }
+        if spot.maximized || spot.minimized {
+            self.settle(&Placement { rect: first, maximized: false, minimized: false, ..spot });
+        }
+        let (edge, last) = (self.os.margin(window), monitors::tile(tile, target.work, first));
+        let last = (last.0 - edge.0, last.1 - edge.1, last.2 + edge.2, last.3 + edge.3);
+        let began = clock();
+        let result = loop {
+            let part = ((clock() - began) / 0.18).min(1.0);
+            let eased = 1.0 - (1.0 - part).powi(3);
+            let step = |from: i32, to: i32| from + ((to - from) as f64 * eased).round() as i32;
+            self.os.place(window, (step(first.0, last.0), step(first.1, last.1), step(first.2, last.2), step(first.3, last.3)));
+            if part >= 1.0 {
+                break Ok(());
+            }
+            if let Err(error) = self.pause(0.012) {
+                break Err(error);
+            }
+        };
+        self.os.place(window, last);
+        result
+    }
+
+    fn landed(&self, window: Window, target: &Monitor) -> Res<bool> {
+        let until = clock() + 1.0;
+        while self.monitor_of(window) != *target {
+            if clock() > until {
+                return Ok(false);
+            }
+            self.pause(0.03)?;
+        }
+        Ok(true)
     }
 
     fn carry(&self, window: Window, start: &Monitor, end: &Monitor) -> Res<()> {

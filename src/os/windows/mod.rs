@@ -141,6 +141,9 @@ impl System for Windows {
     fn close(&self, window: Window) {
         win::close(window);
     }
+    fn margin(&self, window: Window) -> Rect {
+        win::margin(window)
+    }
     fn place(&self, window: Window, rect: Rect) {
         win::place(window, rect);
     }
@@ -324,5 +327,14 @@ impl System for Windows {
     }
     fn mute(&self, on: bool) {
         office::mute(on);
+    }
+    fn volume(&self) -> Option<u32> {
+        office::loudness()
+    }
+    fn set_volume(&self, percent: u32) -> bool {
+        office::set_loudness(percent)
+    }
+    fn microphone_shared(&self) -> bool {
+        office::microphone_shared()
     }
 }

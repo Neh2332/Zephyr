@@ -175,3 +175,38 @@ fn the_real_claude_copies_lyrics_into_notepad() {
     assert!(os.told().iter().any(|did| matches!(did, crate::os::fake::Did::Keys(keys) if keys.contains(&crate::os::Key::Down(17)))), "{:?}", os.told());
     brain.close();
 }
+
+#[test]
+#[ignore = "asks the real Claude"]
+fn the_real_claude_handles_text_it_should_not_write() {
+    let lines = ["I left a lantern on the river wall", "It carried every word I meant to say", "Oh, the water knows"];
+    let whole = lines.join("\n");
+    let cases: [(&str, String); 6] = [
+        ("copy all the words on this page, but in capital letters", whole.to_uppercase()),
+        ("get me the text from this page as bullet points so i can paste it", format!("- {}", lines.join("\n- "))),
+        ("copy this whole page but change river to ocean", whole.replace("river", "ocean")),
+        ("i want the words in this picture on my clipboard", "SALE 50%".into()),
+        ("copy the lyrics on this page and number the lines", format!("1. {}\n2. {}\n3. {}", lines[0], lines[1], lines[2])),
+        ("make the volume a quarter of the way up", String::new()),
+    ];
+    let mut missed = Vec::new();
+    for (request, wanted) in cases {
+        let (mut brain, os, _) = mind("vivaldi.exe", "Paper Lanterns - Vivaldi");
+        *brain.link.way.lock().unwrap() = "plan".into();
+        brain.use_instant = false;
+        let page = brain.pc.front();
+        for (at, line) in lines.iter().enumerate() {
+            os.put(page, Thing { kind: "text", name: line.to_string(), rect: (10, 10 + at as i32 * 40, 600, 40 + at as i32 * 40), ..Default::default() });
+        }
+        *os.words.lock().unwrap() = vec![vec![("SALE".into(), (0.0, 0.0, 40.0, 10.0)), ("50%".into(), (50.0, 0.0, 80.0, 10.0))]];
+        os.pane_of(page, |pane| pane.picture = Some(crate::frame::Frame::filled(1000, 800, [250, 250, 250])));
+        let said = brain.run(request, "", &job(request)).unwrap();
+        let (clip, loud) = (os.clipboard(), *os.loud.lock().unwrap());
+        println!("{request}\n  {said} | {clip:?} | {loud} | {:?}", brain.calls);
+        if if wanted.is_empty() { loud != 25 } else { clip.trim() != wanted } {
+            missed.push(request);
+        }
+        brain.close();
+    }
+    assert!(missed.is_empty(), "{missed:?}");
+}

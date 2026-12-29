@@ -124,9 +124,11 @@ fn a_slow_pc_stops_reading_early() {
 #[test]
 fn call_audio_is_followed_without_the_talking_view() {
     let (voice, told, _) = made(Told::default(), Script { french: true, ..Default::default() });
-    let mut fed = [0.0, 0.9, 0.9, 0.0].into_iter().flat_map(|chance| std::iter::repeat_n(chance, 30));
-    let text = voice.follow_once(&mut || Ok(vec![fed.next().unwrap(); 512]), &|| false, &mut Chances, &|_| {}).unwrap();
-    assert_eq!((text.as_str(), held(&told.talking).len()), ("ouvre Paint en", 0));
+    for (closely, wanted) in [(true, "ouvre Paint en"), (false, "91")] {
+        let mut fed = [0.0, 0.9, 0.9, 0.0].into_iter().flat_map(|chance| std::iter::repeat_n(chance, 30));
+        let text = voice.follow_once(&mut || Ok(vec![fed.next().unwrap(); 512]), closely, &|| false, &mut Chances, &|_| {}).unwrap();
+        assert_eq!((text.as_str(), held(&told.talking).len()), (wanted, 0));
+    }
 }
 
 #[test]

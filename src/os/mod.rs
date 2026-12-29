@@ -19,6 +19,8 @@ pub mod linux;
 pub mod mac;
 #[cfg(any(target_os = "macos", test))]
 mod mac_keys;
+#[cfg(target_os = "macos")]
+mod mac_sound;
 #[cfg(target_os = "linux")]
 pub mod ocr;
 #[cfg(not(windows))]
@@ -179,6 +181,9 @@ pub trait System: Send + Sync {
     fn raise(&self, window: Window);
     fn close(&self, window: Window);
     fn place(&self, window: Window, rect: Rect);
+    fn margin(&self, _window: Window) -> Rect {
+        (0, 0, 0, 0)
+    }
     fn move_maximized(&self, window: Window, start: &Monitor, end: &Monitor);
     fn covers_screen(&self, window: Window) -> bool;
     fn popups(&self, window: Window) -> Vec<Window>;
@@ -267,6 +272,11 @@ pub trait System: Send + Sync {
     fn steer(&self, chosen: &Session, on: bool) -> bool;
     fn muted(&self) -> bool;
     fn mute(&self, on: bool);
+    fn volume(&self) -> Option<u32>;
+    fn set_volume(&self, percent: u32) -> bool;
+    fn microphone_shared(&self) -> bool {
+        false
+    }
 }
 
 pub type Machine = Arc<dyn System>;

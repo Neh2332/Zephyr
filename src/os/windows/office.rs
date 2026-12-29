@@ -141,6 +141,42 @@ fn setting(root: HKEY, place: &str, name: Option<&str>) -> Option<String> {
     Some(String::from_utf16_lossy(&held[..(long as usize / 2).saturating_sub(1)]))
 }
 
+const MICROPHONE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
+
+fn folders(place: &str) -> Vec<String> {
+    let (mut key, mut found) = (HKEY::default(), Vec::new());
+    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(place), None, KEY_READ, &mut key) }.is_err() {
+        return found;
+    }
+    loop {
+        let (mut name, mut long) = ([0u16; 512], 512);
+        if unsafe { RegEnumKeyExW(key, found.len() as u32, Some(windows::core::PWSTR(name.as_mut_ptr())), &mut long, None, None, None, None) }.is_err() {
+            break;
+        }
+        found.push(String::from_utf16_lossy(&name[..long as usize]));
+    }
+    let _ = unsafe { RegCloseKey(key) };
+    found
+}
+
+fn moment(place: &str, name: &str) -> Option<u64> {
+    let (mut held, mut long) = (0u64, 8);
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(place), &HSTRING::from(name), RRF_RT_REG_QWORD, None, Some(&mut held as *mut u64 as *mut _), Some(&mut long)) }.ok().ok()?;
+    Some(held)
+}
+
+pub fn microphone_shared() -> bool {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+    let started = (now.saturating_sub(unsafe { windows::Win32::System::SystemInformation::GetTickCount64() }) + 11_644_473_600_000) * 10_000;
+    let own = std::env::current_exe().map(|path| path.to_string_lossy().replace('\\', "#").to_lowercase()).unwrap_or_default();
+    [MICROPHONE.to_string(), format!(r"{MICROPHONE}\NonPackaged")].iter().any(|place| {
+        folders(place).into_iter().filter(|name| name.to_lowercase() != own && !crate::tables::app::NOT_A_CALL.found(name.rsplit('#').next().unwrap_or(name))).any(|name| {
+            let place = format!(r"{place}\{name}");
+            moment(&place, "LastUsedTimeStop") == Some(0) && moment(&place, "LastUsedTimeStart").is_some_and(|at| at > started)
+        })
+    })
+}
+
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 pub fn run_entry() -> Option<String> {
@@ -259,6 +295,14 @@ fn volume() -> Result<IAudioEndpointVolume> {
 
 pub fn muted() -> bool {
     volume().and_then(|held| unsafe { held.GetMute() }).is_ok_and(|is| is.as_bool())
+}
+
+pub fn loudness() -> Option<u32> {
+    volume().and_then(|held| unsafe { held.GetMasterVolumeLevelScalar() }).ok().map(|part| (part * 100.0).round() as u32)
+}
+
+pub fn set_loudness(percent: u32) -> bool {
+    volume().and_then(|held| unsafe { held.SetMasterVolumeLevelScalar(percent.min(100) as f32 / 100.0, std::ptr::null()) }).is_ok()
 }
 
 pub fn mute(on: bool) {

@@ -27,16 +27,19 @@ image = { version = "0.25", default-features = false, features = ["bmp", "gif", 
 lopdf = "0.48"
 parking_lot = "0.13"
 pdf-extract = "0.12.1"
+ptts = { version = "=0.10.2", features = ["hf"] }
 resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts"] }
 rust_xlsxwriter = { version = "0.107", features = ["chrono"] }
 rxing = { version = "0.9", default-features = false, features = ["decoders", "encoders", "encoding_rs", "full_barcode_format_support", "multi_barcode_readers"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
+sonora = "0.3"
 tiny-skia = "0.12"
 transcribe-cpp = { version = "0.6", features = ["shared"] }
 ttf-parser = "0.25"
 unicode-normalization = "0.1"
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11"] }
+xn = "0.2.16"
 zip = { version = "8", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.build-dependencies]
@@ -101,6 +104,7 @@ block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = "0.3"
 objc2-application-services = "0.3"
+objc2-core-audio = "0.3"
 objc2-core-foundation = "0.3"
 objc2-core-graphics = "0.3"
 objc2-foundation = "0.3"

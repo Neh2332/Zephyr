@@ -77,6 +77,21 @@ pub fn pick(name: &str, current: Option<Monitor>, among: &[Monitor]) -> Result<M
     found.copied().ok_or_else(|| "That monitor isn't connected.".into())
 }
 
+pub fn tile(spot: &str, area: Rect, now: Rect) -> Rect {
+    let (left, top, right, bottom) = area;
+    let (wide, tall) = (right - left, bottom - top);
+    if spot == "center" {
+        let (across, down) = ((now.2 - now.0).min(wide), (now.3 - now.1).min(tall));
+        let (x, y) = (left + (wide - across) / 2, top + (tall - down) / 2);
+        return (x, y, x + across, y + down);
+    }
+    let has = |word: &str| spot.split(' ').any(|one| one == word);
+    let share = if has("third") { 3 } else { 2 };
+    let across = if has("left") { (left, left + wide / share) } else if has("right") { (right - wide / share, right) } else if has("third") { (left + wide / 3, right - wide / 3) } else { (left, right) };
+    let down = if has("top") { (top, top + tall / 2) } else if has("bottom") { (bottom - tall / 2, bottom) } else { (top, bottom) };
+    (across.0, down.0, across.1, down.1)
+}
+
 pub fn even(value: f64) -> i32 {
     value.round_ties_even() as i32
 }

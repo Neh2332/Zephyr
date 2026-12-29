@@ -321,7 +321,7 @@ impl View {
         let glass = Glass { body: shape, radius: RADIUS, reach: SHADOW, clear: self.clear, energy: if self.hearing { self.energy } else { 0.0 }, turn: self.glowing().then(|| (self.began.elapsed().as_secs_f32() * 0.45).fract()) };
         panel(ui.painter(), glass, self.theme);
         if self.glowing() {
-            ui.ctx().request_repaint_after(Duration::from_millis(33));
+            ui.ctx().request_repaint_after(Duration::from_millis(16));
         }
         if self.call.is_some() {
             ui.ctx().request_repaint_after(Duration::from_millis(500));

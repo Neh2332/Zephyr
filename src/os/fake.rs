@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::*;
@@ -105,6 +106,8 @@ pub struct Fake {
     pub panes: Mutex<Vec<Pane>>,
     pub did: Arc<Mutex<Vec<Did>>>,
     pub clip: Mutex<String>,
+    pub loud: Mutex<u32>,
+    pub shared: AtomicBool,
     pub words: Mutex<Vec<Line>>,
     pub on_enter: Mutex<bool>,
     pub browser: Mutex<String>,
@@ -116,7 +119,7 @@ pub struct Fake {
 
 impl Fake {
     pub fn new() -> Arc<Self> {
-        Arc::new(Self { panes: Default::default(), did: Default::default(), clip: Default::default(), words: Default::default(), on_enter: Mutex::new(true), browser: Mutex::new("firefox.exe".into()), apps: Default::default(), react: Default::default(), pieces: Default::default(), screens: Default::default() })
+        Arc::new(Self { panes: Default::default(), did: Default::default(), clip: Default::default(), loud: Default::default(), shared: Default::default(), words: Default::default(), on_enter: Mutex::new(true), browser: Mutex::new("firefox.exe".into()), apps: Default::default(), react: Default::default(), pieces: Default::default(), screens: Default::default() })
     }
 
     pub fn open(&self, exe: &str, title: &str) -> Window {
@@ -152,6 +155,18 @@ impl Fake {
         }
         self.did.lock().unwrap().push(what);
         react.is_some()
+    }
+
+    pub fn typed(&self) -> String {
+        let mut held = String::new();
+        for key in self.told().into_iter().filter_map(|did| if let Did::Keys(keys) = did { Some(keys) } else { None }).flatten() {
+            match key {
+                Key::Letter(letter) => held.push(letter),
+                Key::Down(8) => held.truncate(held.len().saturating_sub(1)),
+                _ => {}
+            }
+        }
+        held
     }
 
     pub fn times(&self, name: &'static str) -> usize {
@@ -382,4 +397,14 @@ impl System for Fake {
         false
     }
     fn mute(&self, _: bool) {}
+    fn volume(&self) -> Option<u32> {
+        Some(*self.loud.lock().unwrap())
+    }
+    fn set_volume(&self, percent: u32) -> bool {
+        *self.loud.lock().unwrap() = percent;
+        true
+    }
+    fn microphone_shared(&self) -> bool {
+        self.shared.load(Ordering::Relaxed)
+    }
 }

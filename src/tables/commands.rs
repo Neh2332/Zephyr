@@ -1,6 +1,7 @@
 use crate::re::Re;
 
 pub static POLITE: Re = Re::new(r"^(?:(?:hey |ok |okay )?zephyr\b|please\b|can you\b|could you\b|would you\b|just\b|now\b|okay\b|ok\b|so\b|i want you to\b)\s*|\s*(?:please|for me|thanks|thank you|now)$", "");
+pub static VOLUME: Re = Re::new(r"(?:(?:set|put|turn|change|make|bring) )?(?:the |my )?(?:pc |computer |system )?volume(?: up| down)?(?: to| at)? (?P<a>\d{1,3}|half|max|maximum|full)(?: ?percent)?|(?P<b>half|max|maximum|full) volume", "");
 pub static KEYS: &'static [(&'static str, &'static str)] = &[
     ("undo", "ctrl+z"),
     ("undo that", "ctrl+z"),
@@ -240,3 +241,28 @@ pub static QUICK_BUTTONS: &'static [(&'static str, &'static [&'static str])] = &
     ("mute", &["mute", "mute video", "mute audio"]),
     ("close popup", &["close popup", "close pop up", "close notification"]),
 ];
+pub static AGAIN: Re = Re::new("(?:and )?(?:(?:do|press|hit) (?:that|it|this) )?(?:again|once more|one more(?: time)?|another(?: one| time)?)|do the same(?: thing)?(?: again)?|same again|repeat that|keep going", "");
+pub static MORE: Re = Re::new("(?:and |just )*(?:(?:a )?(?:little|bit|tiny bit|little bit|touch|smidge)(?: more| further)?|slightly(?: more)?|more|further|not enough)", "");
+pub static LESS: Re = Re::new("(?:oh |no |whoa |that's |that was )*(?:(?:a (?:little|bit|tiny bit|little bit) )?(?:too much|too far|less|back)|back (?:a (?:little|bit)|up a (?:little|bit))|not (?:that|so) (?:much|far)|(?:the )?other way)", "");
+pub static PRESS: Re = Re::new(r"(?:press|hit|push|tap) (?:the )?(?P<keys>[a-z0-9 +-]+?)(?: keys?)?(?P<times> (?:twice|(?:two|three|four|five|six|seven|eight|nine|ten|\d{1,2}) times))?", "");
+pub static KEY_NAMES: &'static [(&'static str, &'static str)] = &[
+    ("page up", "pageup"), ("page down", "pagedown"), ("arrow up", "up"), ("arrow down", "down"), ("arrow left", "left"), ("arrow right", "right"),
+    ("up arrow", "up"), ("down arrow", "down"), ("left arrow", "left"), ("right arrow", "right"), ("print screen", "printscreen"),
+    ("space bar", "space"), ("spacebar", "space"), ("back space", "backspace"), ("windows", "win"), ("command", "ctrl"), ("control", "ctrl"),
+    ("return", "enter"), ("escape", "esc"), ("option", "alt"), ("minus", "minus"), ("plus sign", "plus"),
+];
+pub static TYPE_THIS: Re = Re::new(r"(?:(?:hey |ok |okay )?zephyr,? )?(?:please |can you |just )*(?:type|type out|type in)(?: the words?| exactly)?(?P<mark>[:,]? )(?P<text>\S.*)", "is");
+pub static NOT_TYPED: Re = Re::new(r"(?:an?|the|this|that|these|those|my|your|his|her|their|our|some|something|whatever|what|it|in|into|out|up|as|to|for|here|there|again|faster|slower|along|me|him|them|with|about|everything|all|and|on|how|where|when|while)\b", "i");
+pub static THEN: Re = Re::new(r"\b(?:and|then) (?:then )?(?:press|hit|send|click|submit|post|search|enter|save|go|open|close|tab)\b", "i");
+pub static BESIDE: Re = Re::new("(?P<how>put|place|snap|arrange|show|set|open|tile|have) (?P<one>.+?) (?:and|with) (?P<two>.+?) (?:side by side|next to each other|beside each other)|split (?:the |my )?(?:screen|monitor) (?:between|with) (?P<three>.+?) and (?P<four>.+)", "");
+pub static TILE: Re = Re::new("(?:move|drag|put|send|snap|place|throw|shift|dock|stick) (?P<what>.+?)(?: over)?(?: (?:to|on|in|onto|into|at))? (?:the |my )?(?P<spot>(?:left|right|top|bottom) half|(?:top|bottom|upper|lower)[ -](?:left|right)(?:[ -]hand)?(?: corner| quarter)?|(?:left|right)(?:[ -]hand)? side|(?:left|right|middle|center|centre) third|(?:middle|center|centre))(?: of (?:the |my |this )?(?:(?P<named>non[- ]?main|not main|secondary|second|other|side|main|primary|left|right) )?(?P<shown>screen|monitor|display))?", "");
+pub static BIGGEST: Re = Re::new("(?:maximi[sz]e|make|blow up) (?P<what>.+?)(?P<full> (?:full size|maximi[sz]ed|as big as possible))?", "");
+pub static CENTER: Re = Re::new("cent(?:er|re) (?P<what>this(?: window)?|the window|.+? window)", "");
+pub static TALK_BACK: Re = Re::new("(?:start )?(?:read|say|speak)(?:ing)? (?:me )?(?:your |the )?(?:answers|replies|responses)(?: (?:out|aloud|out loud|to me|out to me))?|(?:turn|switch) on (?:your voice|spoken (?:replies|answers)|voice replies)|(?:turn|switch) (?:your voice|spoken (?:replies|answers)) on|talk back(?: to me)?|(?:start talking|talk out loud|speak out loud)(?: to me)?|unmute yourself", "");
+pub static NO_TALK_BACK: Re = Re::new("(?:stop|don't|do not|quit) (?:read|say|speak|read out|speak out)(?:ing)? (?:me )?(?:your |the )?(?:answers|replies|responses)(?: (?:out|aloud|out loud|to me))?|(?:turn|switch) off (?:your voice|spoken (?:replies|answers)|voice replies)|(?:turn|switch) (?:your voice|spoken (?:replies|answers)) off|(?:stop|don't|quit) talk(?:ing)?(?: back| out loud)(?: to me)?|mute yourself|(?:answer|reply)(?: me)? (?:silently|in text|without talking)", "");
+pub static SPEAKER: Re = Re::new("(?:use|switch to|change (?:your voice )?to|talk (?:in|with)|speak (?:in|with))(?: the)? (?P<name>easton|micah|zoey|juniper|maeve)(?:'s)?(?: voice)?|(?:change|set) your voice to (?P<other>easton|micah|zoey|juniper|maeve)", "");
+pub static READ_THIS: Re = Re::new("(?:read|speak|say) (?:me )?(?:this|that|it|the selection|the (?:selected|highlighted) (?:text|part)|what(?: i|'s| is|'ve| i've)? ?(?:selected|highlighted))(?: (?:paragraph|part|text|bit|section|page))?(?: (?:out loud|aloud|out|to me|out loud to me))|read (?:the selection|the (?:selected|highlighted) (?:text|part))", "");
+pub static DICTATE: Re = Re::new("(?:start |begin |go into |turn on |switch to |switch on )?(?:dictation(?: mode)?|dictating)(?: on| mode)?|(?:type|write)(?: down)? (?:what|whatever|everything|exactly what) i(?:'m)? say(?:ing)?|take (?:down )?(?:a )?dictation|let me dictate|i(?:'m going to| want to|'ll|'m gonna| wanna) dictate", "");
+pub static DICTATED: Re = Re::new("(?:okay |ok |alright |all right )*(?:(?:stop|end|finish|exit|quit|turn off|leave|done|done with|i'm done) (?:the )?(?:dictation(?: mode)?|dictating|typing)|dictation(?: mode)? off|stop typing what i say)", "");
+pub static NEW_LINE: Re = Re::new(r"(?i)[,.]?\s*\b(new|next) (line|paragraph)\b[,.]?\s*", "");
+pub static SCRATCH: Re = Re::new("(?:no |oops |wait )*(?:scratch that|delete that|erase that|undo that|remove that|take that back)", "");

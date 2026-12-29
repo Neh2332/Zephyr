@@ -42,3 +42,32 @@ fn printed_words_are_read_from_a_picture() {
     let said: Vec<&str> = lines.iter().flatten().map(|one| one.0.as_str()).collect();
     assert_eq!(said, ["Hello", "Zephyr"]);
 }
+
+#[test]
+#[ignore = "opens an invisible window on every monitor and touches the real volume"]
+fn a_maximized_window_changes_monitor_and_the_volume_reads_back() {
+    use ::windows::Win32::Foundation::COLORREF;
+    use ::windows::Win32::UI::WindowsAndMessaging::*;
+    use ::windows::core::w;
+    let level = super::office::loudness().unwrap();
+    assert!(super::office::set_loudness(level) && super::office::loudness() == Some(level));
+    let among = super::win::monitors();
+    let [one, two] = among[..2] else { panic!() };
+    let held = unsafe { CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, w!("Static"), w!("Zephyr test"), WS_OVERLAPPEDWINDOW, one.work.0 + 50, one.work.1 + 50, 600, 400, None, None, None, None) }.unwrap();
+    unsafe { SetLayeredWindowAttributes(held, COLORREF(0), 0, LWA_ALPHA) }.unwrap();
+    let _ = unsafe { ShowWindow(held, SW_SHOWNOACTIVATE) };
+    let _ = unsafe { ShowWindow(held, SW_MAXIMIZE) };
+    let window = held.0 as crate::os::Window;
+    let inside = |monitor: &crate::monitors::Monitor| super::win::rect(window).is_some_and(|rect| (monitor.rect.0..monitor.rect.2).contains(&((rect.0 + rect.2) / 2)) && (monitor.rect.1..monitor.rect.3).contains(&((rect.1 + rect.3) / 2)));
+    let start = inside(&one);
+    let mut landed = Vec::new();
+    for (from, to) in [(&one, &two), (&two, &one), (&one, &two)] {
+        super::win::move_maximized(window, from, to);
+        landed.push(inside(to) && super::win::placement(window).unwrap().maximized);
+    }
+    let _ = unsafe { ShowWindow(held, SW_SHOWNOACTIVATE) };
+    let edges = super::win::margin(window);
+    println!("edges {edges:?}, microphone in use {}", super::office::microphone_shared());
+    let _ = unsafe { DestroyWindow(held) };
+    assert!(start && landed == [true; 3], "{start} {landed:?}");
+}
