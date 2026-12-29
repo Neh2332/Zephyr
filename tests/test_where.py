@@ -205,9 +205,93 @@ def test_live_context_is_bounded_and_preparation_does_not_act(hands):
     assert hands.predict("Open Notepad and then scroll down").found[1] == ["open Notepad", "scroll 6"]
 
 
+def tab_item(name, selected=False):
+    return SimpleNamespace(CurrentName=name, GetCurrentPropertyValue=lambda _: selected,
+                           CurrentIsOffscreen=False, CurrentIsEnabled=True,
+                           CurrentBoundingRectangle=SimpleNamespace(left=30, top=10, right=140, bottom=40))
+
+
+@pytest.mark.parametrize("label,identity,ok", [
+    ("Notepad, System, Press right to switch preview", "PP\ue000Notepad\ue001", True),
+    ("Notepad++, App", "PPNotepad++", False),
+    ("Notepad, App", "C:/Downloads/Notepad", False),
+    ("Notepad, Web", "PPNotepad", False),
+])
+def test_search_requires_an_exact_installed_application(label, identity, ok):
+    item = SimpleNamespace(CurrentAutomationId=identity, CurrentName=label)
+    assert PC.app_result(item, "Notepad") == ok
+
+
+def test_click_rechecks_the_window_after_moving(hands):
+    hands.front = lambda: 2
+    hands.pause = lambda _: None
+    hands.use = lambda *_: pytest.fail("Wrong window")
+    assert not hands.tap_control(tab_item("Send"), 1)
+
+
+@pytest.mark.parametrize("switched", [False, True])
+def test_visible_web_navigation_checks_the_address_before_enter(hands, switched):
+    field = tab_item("Address and search bar")
+    field.CurrentIsPassword, field.CurrentHasKeyboardFocus = False, True
+    events = []
+    def fill(url):
+        events.append(url)
+        field.CurrentHasKeyboardFocus = not switched
+        field.CurrentValue = url
+    field.SetValue = fill
+    field.QueryInterface = lambda _: field
+    field.GetCurrentPattern = lambda _: field
+    hands.front = lambda: 1
+    hands.pause = lambda _: None
+    hands.browser_button = lambda *_: events.append("new tab") or True
+    hands.browser_parts = lambda *_: [field]
+    hands.use = lambda item, kind, _: events.append(kind) or True
+    hands.press = lambda keys, verify: events.append(keys) if verify() else pytest.fail("Wrong field")
+    if switched:
+        with pytest.raises(RuntimeError, match="address bar"):
+            hands.visit(1, "https://example.org")
+    else:
+        hands.visit(1, "https://example.org")
+    assert events == ["new tab", "edit", "https://example.org"] + ([] if switched else [[13]])
+
+
+def test_reuse_an_open_app_before_searching(hands):
+    hands.front = lambda: 1
+    hands.through_search = lambda *_: pytest.fail("Already open")
+    clicked = []
+    hands.activate_window = lambda hwnd: clicked.append(hwnd) or True
+    hands.do_open({"text": "Notepad"})
+    assert clicked == [3] and hands.hwnd == 3
+
+
+def test_no_blind_launch_if_search_cannot_verify_the_result(hands, monkeypatch):
+    hands.front = lambda: 1
+    hands.open.pop(3)
+    hands.through_search = lambda *_: False
+    monkeypatch.setattr(pc.os, "startfile", lambda *_: pytest.fail("Blind launch"))
+    with pytest.raises(ValueError, match="Search result"):
+        hands.do_open({"text": "Notepad"})
+
+
+def test_continuous_scroll_requires_a_request_and_stops_on_new_window(hands):
+    hands.guard = lambda: 3
+    hands.front = lambda: 3
+    with pytest.raises(PermissionError):
+        hands.do_autoscroll({})
+    hands.shield.begin("Go to my feed and start doom scrolling")
+    hands.pause = lambda _: setattr(hands, "front", lambda: 1)
+    events = []
+    hands.do_scroll = events.append
+    hands.perform(pc.parse_step("autoscroll"))
+    assert events == [{"amount": 3, "owner": 3}]
+    assert pc.commands.stopping("stop scrolling") == ""
+    assert pc.commands.match("keep scrolling", {})[1] == ["autoscroll"]
+
+
 def test_prediction_prioritizes_matching_tab_but_rechecks_location(hands, monkeypatch):
     hands.open[7] = ("firefox.exe", "video")
-    tab = SimpleNamespace(CurrentName="Video - YouTube", GetCurrentPropertyValue=lambda _: True)
+    hands.activate_window = lambda hwnd: hwnd == 7
+    tab = tab_item("Video - YouTube", True)
     hands.browser_tabs = lambda h, _: [tab] if h == 7 else []
     plan = hands.predict("go to YouTube")
     assert plan.tab == 7 and not hands.journal
@@ -221,24 +305,27 @@ def test_prediction_prioritizes_matching_tab_but_rechecks_location(hands, monkey
 
 @pytest.mark.parametrize("name,host", [("Music - YouTube", "www.youtube.com"), ("Inbox - Gmail", "mail.google.com"), ("Instagram", "www.instagram.com")])
 def test_open_uses_an_existing_tab_and_checks_the_site(hands, monkeypatch, name, host):
-    tab = SimpleNamespace(CurrentName=name, GetCurrentPropertyValue=lambda _: False)
+    tab = tab_item(name)
     hands.browser_tabs = lambda *_: [tab]
     hands.front = lambda: 1
     hands.default_browser = lambda: "chrome.exe"
     hands.pause = hands.glide_to = lambda _: None
     hands.scan = lambda _: {1: box("Page", "document")._replace(value=f"https://{host}/watch?v=123")}
-    selected = []
+    selected, trail = [], []
+    hands.show = lambda kind, data: trail.append((kind, data))
     hands.use = lambda t, kind, n: selected.append(t) or True
     monkeypatch.setattr(pc.win32gui, "IsIconic", lambda _: False)
     monkeypatch.setattr(pc.os, "startfile", lambda *_args, **_kwargs: pytest.fail("duplicate tab"))
     hands.do_open({"text": "https://" + host.removeprefix("www.")})
     assert selected == [tab] and hands.hwnd == 1
+    assert [kind for kind, _ in trail][:2] == ["cursor", "press"]
 
 
 def test_reuse_respects_browser_new_tab_deep_link_and_wrong_host(hands, monkeypatch):
     taken = []
-    tab = SimpleNamespace(CurrentName="YouTube", GetCurrentPropertyValue=lambda _: False)
-    current = SimpleNamespace(CurrentName="Reports", GetCurrentPropertyValue=lambda _: True)
+    hands.front = lambda: 1
+    tab = tab_item("YouTube")
+    current = tab_item("Reports", True)
     hands.browser_tabs = lambda *_: [current, tab]
     hands.use = lambda item, *_: taken.append(item) or True
     hands.pause = lambda _: None

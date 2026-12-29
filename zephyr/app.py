@@ -1177,7 +1177,11 @@ class Interface:
             self.draw([])
 
     def put_pointer_away(self):
+        if self.pointer.moving:
+            self.rest.start()
+            return
         self.pointer.active = self.pointer.moving = False
+        self.agent.pc.pointer = None
         self.tick()
 
     def fade(self, amount, finished=None):
@@ -1249,10 +1253,11 @@ class Interface:
         elif kind == "fetching":
             bar.notice(f"Getting the better speech model, {data:.0%}" if data < 1 else "The better speech model is ready")
         elif kind == "cursor":
-            self.rest.stop()
+            self.rest.start()
             self.pointer.travel(*data)
             self.tick()
         elif kind == "press":
+            self.rest.start()
             self.pointer.press()
             self.tick()
         elif kind in ("hide", "unhide"):

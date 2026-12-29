@@ -24,6 +24,10 @@
 
 Tap **Right Ctrl** and talk. An orange pointer opens apps, clicks and types while you keep using your own mouse and keyboard.
 
+Zephyr looks for an open window or tab first. For installed apps it can click Windows 10 taskbar Search, type the app name and click an exact app result. If it can't verify a match, it looks for another route. It prefers visible controls for navigation, typing and sending. Keyboard input still handles text and actions without a usable button.
+
+Say “keep scrolling” with the feed in front. Zephyr scrolls every five seconds until you say “stop scrolling”, switch windows or take over. Double-tapping Esc also stops the task.
+
 - **Finishes the job.** Ask it to fill in a long form and it keeps going to the last field.
 - **Hears you properly.** Two speech models listen together, and Claude uses the context to fix a misheard word.
 - **Knows when you mean it.** It tells a request from talk with other people, on your PC and without tokens. Start with "Zephyr" when you want to be sure.

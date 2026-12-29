@@ -31,7 +31,8 @@ CLEAR = {"clear", "clear that", "clear the drawing", "clear the drawings", "clea
 SETTINGS = {"open your settings", "open zephyr settings", "open zephyr's settings", "show your settings", "show zephyr settings", "zephyr settings"}
 UPDATE = re.compile(r"(?:update|upgrade) (?:yourself|zephyr)(?: to the (?:latest|newest|new) version)?|(?:check for|get|install|download) (?:zephyr|your) updates?|(?:install|get) (?:the |your )?(?:latest|newest|new) version of (?:zephyr|yourself)")
 THEME = re.compile(r"(?:make|turn|change|set) (?:the|your) bar (?:to )?(light|dark)")
-STOP = {"stop", "cancel", "never mind", "nevermind", "forget it"}
+STOP = {"stop", "cancel", "never mind", "nevermind", "forget it", "stop scrolling"}
+AUTO_SCROLL = re.compile(r"\b(?:doom[ -]?scroll(?:ing)?|auto[ -]?scroll(?:ing)?|keep scrolling|scroll (?:continuously|until I (?:say|tell you to) stop))\b", re.I)
 WORK = r"(?:whole |entire |current )?(?:test|game|task|quiz|sequence|memory|aim trainer|trainer|pattern|drawing|clicking|typing|scan|scanning|job|work|thing|process|pointer|cursor|mouse|agent)"
 HUSH = re.compile(
     r"(?:(?:no|nope|wait|okay|ok|oh|ah|hey|zephyr|please|just|now|alright|all right|dude|bro|yo|can you|could you|can we|you can|you need to|you should|i said|i told you to|i want you to|i need you to|let's|make it|tell it to) )*"
@@ -241,6 +242,8 @@ def sounds_like(name, apps):
 
 
 def stopping(text):
+    if plain(text) == "stop scrolling":
+        return ""
     parts = [" ".join(part.split()) for part in re.split(r"[.,!?;:]+(?:\s+|$)|\s+and then\s+|\s+and\s+|\s+then\s+", text.replace("\u2019", "'")) if part.strip()]
     if tongues.stops(text):
         return ""
@@ -449,6 +452,8 @@ def match(text, apps):
         return "nothing", None, "Okay"
     if said in CLEAR:
         return "clear", None, "Cleared"
+    if AUTO_SCROLL.fullmatch(said.removeprefix("start ")):
+        return "steps", ["autoscroll"], "Stopped scrolling"
     if said in HOME:
         return "place", "", "Back at the top"
     spot = TO_SPOT.fullmatch(plain(FILLER.sub("", LEAD.sub("", said))))

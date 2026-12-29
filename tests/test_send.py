@@ -55,16 +55,15 @@ class App:
         return True
 
 
-def test_enter_sends_and_the_button_is_left_alone(monkeypatch):
+def test_send_uses_the_visible_button_first(monkeypatch):
     app = App(monkeypatch)
     app.hands.do_send({"do": "send"})
-    assert (app.keys, app.clicks, app.text) == (1, 0, "") and app.asked == [("Send this in Dana - Slack", "See you Monday")]
+    assert (app.keys, app.clicks, app.text) == (0, 1, "") and app.asked == [("Send this in Dana - Slack", "See you Monday")]
 
 
-@pytest.mark.parametrize("step", ["send", "key enter"])
-def test_the_button_is_clicked_when_enter_did_not_send(monkeypatch, step):
+def test_the_button_is_clicked_when_enter_did_not_send(monkeypatch):
     app = App(monkeypatch, enter=False)
-    app.hands.carry_out(parse_step(step))
+    app.hands.carry_out(parse_step("key enter"))
     assert (app.keys, app.clicks, app.text) == (1, 1, "") and len(app.asked) == 1
     assert [what[0] for what in app.trail if what[0] in ("cursor", "press")][-2:] == ["cursor", "press"]
 
@@ -145,6 +144,19 @@ def test_fallback_to_normal_approval(monkeypatch, reason):
     if reason == "unfocused":
         hands.front = lambda: 6
     assert not hands.direct_send(5) and not app.keys
+
+
+def test_direct_send_targets_a_verified_button_before_enter(monkeypatch):
+    app = App(monkeypatch)
+    hands = direct(app, "Message Dana: See you Monday")
+    found = app.found()
+    button = SimpleNamespace(CurrentName="Send now", CurrentIsEnabled=True, CurrentIsOffscreen=False,
+                             CurrentBoundingRectangle=SimpleNamespace(left=910, top=900, right=950, bottom=940))
+    found[3] = found[3]._replace(item=button)
+    hands.scan = lambda _: found
+    assert hands.direct_send(5)
+    assert app.keys == 0 and app.clicks == 1 and not app.asked
+    assert ("press", (930, 920)) in app.trail
 
 
 def test_visible_send_button(monkeypatch):

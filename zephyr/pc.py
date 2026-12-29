@@ -266,6 +266,8 @@ def parse_step(step):
         return {"do": verb, "text": rest}
     if verb == "send" and not rest:
         return {"do": "send"}
+    if verb == "autoscroll" and not rest:
+        return {"do": "autoscroll"}
     if verb == "click" and words:
         extra = {w.lower() for w in words[1:]}
         return {"do": "click", **parse_spot(words[0]), "button": next((b for b in ("right", "middle") if b in extra), "left"), "count": 2 if "double" in extra else 1}
@@ -739,16 +741,22 @@ class PC:
             point = ((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
             if host_of(win32gui.GetAncestor(win32gui.WindowFromPoint(point), 2)) != hwnd:
                 return False
+            began = time.monotonic()
+            duration = self.travel(point, urgent=True)
             pattern = item.GetCurrentPattern(10000)
             if not pattern:
                 return False
             invoke = pattern.QueryInterface(auto.uiautomation._AutomationClient.instance().UIAutomationCore.IUIAutomationInvokePattern)
+            time.sleep(max(0, began + duration - time.monotonic()))
+            if item.CurrentIsOffscreen or not item.CurrentIsEnabled or host_of(win32gui.GetAncestor(win32gui.WindowFromPoint(point), 2)) != hwnd:
+                return False
             if self.front() != hwnd or win32gui.GetWindowText(hwnd)[:80] != title or flat(item.CurrentName).casefold() not in commands.QUICK_BUTTONS[target]:
                 return False
         except (comtypes.COMError, OSError, win32gui.error, ValueError):
             return False
         if self.kit.careful or time.monotonic() - start[0] > 5 or not claim():
             return False
+        self.show("press", point)
         invoke.Invoke()
         return True
 
@@ -892,12 +900,37 @@ class PC:
         if self.stop.wait(seconds):
             self.check()
 
-    def travel(self, spot, straight=False):
+    def travel(self, spot, straight=False, urgent=False):
         gap = math.dist(self.pointer, spot) if self.pointer else 900
         seconds = self.tempo * (0.2 + 0.25 * min(1, gap / 1600)) if gap > 2 else 0
+        if urgent:
+            seconds = min(seconds, 0.055)
         self.pointer = spot
         self.show("cursor", (spot, seconds, straight))
         return seconds
+
+    def point_control(self, item, hwnd):
+        try:
+            rect = item.CurrentBoundingRectangle
+            if item.CurrentIsOffscreen or not item.CurrentIsEnabled or rect.right <= rect.left or rect.bottom <= rect.top:
+                return None
+            point = ((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
+            self.pause(self.travel(point))
+            now = item.CurrentBoundingRectangle
+            if not (now.left <= point[0] < now.right and now.top <= point[1] < now.bottom):
+                return None
+            if self.front() == hwnd and not item.CurrentIsOffscreen and item.CurrentIsEnabled:
+                return point
+        except (AttributeError, comtypes.COMError, OSError, ValueError):
+            return None
+
+    def tap_control(self, item, hwnd, kind="button", check=None):
+        point = self.point_control(item, hwnd)
+        if not point or check and not check():
+            return False
+        self.check()
+        self.show("press", point)
+        return self.use(item, kind, 1)
 
     def glide_to(self, hwnd):
         if self.alive(hwnd) and not win32gui.IsIconic(hwnd):
@@ -1041,6 +1074,14 @@ class PC:
         self.check()
         if not unchanged():
             return False
+        if not spot and box and len(buttons) == 1 and gap(box.rect, buttons[0].rect) < 200:
+            button = buttons[0]
+            point = self.point_control(button.item, hwnd)
+            if point:
+                if not unchanged() or flat(button.item.CurrentName) != button.name or not inside((*point, *point), button.rect):
+                    raise PermissionError("The chat changed. I stopped before sending.")
+                self.show("press", point)
+                spot = point
         if spot:
             if not self.use(buttons[0].item, "button", 1):
                 return False
@@ -1099,6 +1140,8 @@ class PC:
 
     def describe(self, action):
         kind, text = action["do"], " ".join(str(action.get("text") or "").split())[:60]
+        if kind == "autoscroll":
+            return "Scrolling. Say stop to finish"
         if kind in ("click", "fill"):
             name = self.elements[action["id"]].name[:60] if action.get("id") in self.elements else ""
             return f"{'Clicking' if kind == 'click' else 'Filling in'} {name}".strip()
@@ -1362,7 +1405,7 @@ class PC:
                     self.jot(self.describe(action), "key")
                     self.shield_key(combo, self.hwnd)
                     self.weigh_key(combo, self.hwnd)
-                    self.press(parse_keys(combo))
+                    self.press_or_click(combo, self.hwnd, parse_keys(combo))
                 else:
                     self.perform(action)
         except (Stopped, PermissionError) as error:
@@ -1380,23 +1423,58 @@ class PC:
             return 1
         return sum(self.told.get(key) != element[:4] for key, element in self.scan().items())
 
-    def browser_tabs(self, hwnd, match):
+    def browser_parts(self, hwnd, kind, match):
         client = auto.uiautomation._AutomationClient.instance()
         api, core = client.IUIAutomation, client.UIAutomationCore
         root = api.ElementFromHandle(hwnd)
         props = api.CreateCacheRequest()
         props.AddProperty(30005)
         props.AddProperty(30079)
-        tabs = root.FindAllBuildCache(core.TreeScope_Descendants, api.CreatePropertyCondition(30003, 50019), props)
+        tabs = root.FindAllBuildCache(core.TreeScope_Descendants, api.CreatePropertyCondition(30003, kind), props)
         for index in range(tabs.Length):
             item = tabs.GetElement(index)
-            if not item.GetCachedPropertyValue(30079) and not match.search(item.CachedName or ""):
+            if not (kind == 50019 and item.GetCachedPropertyValue(30079)) and not match.search(item.CachedName or ""):
                 continue
             parent = api.ControlViewWalker.GetParentElement(item)
             while parent and parent.CurrentControlType not in (50030, 50032):
                 parent = api.ControlViewWalker.GetParentElement(parent)
             if parent and parent.CurrentControlType == 50032:
                 yield item
+
+    def browser_tabs(self, hwnd, match):
+        return self.browser_parts(hwnd, 50019, match)
+
+    def browser_button(self, hwnd, label):
+        buttons = [item for item in self.browser_parts(hwnd, 50000, re.compile(label, re.I)) if not item.CurrentIsOffscreen and item.CurrentIsEnabled]
+        return len(buttons) == 1 and self.tap_control(buttons[0], hwnd, check=lambda: re.fullmatch(label, buttons[0].CurrentName, re.I))
+
+    def visit(self, hwnd, url):
+        self.hwnd = hwnd
+        if self.in_use() or not self.activate_window(hwnd):
+            raise RuntimeError("Wait for the browser to be available")
+        if not self.browser_button(hwnd, r"^New tab(?: \(Ctrl\+T\))?$"):
+            raise ValueError("Find the browser's new tab button on screen")
+        until = time.monotonic() + 0.8
+        while time.monotonic() < until and self.front() == hwnd:
+            self.pause(0.035)
+            fields = [item for item in self.browser_parts(hwnd, 50004, shield.ADDRESS_BAR) if item.CurrentHasKeyboardFocus and not item.CurrentIsPassword]
+            if len(fields) == 1:
+                break
+        else:
+            raise ValueError("Check the new tab and locate its address bar")
+        field = fields[0]
+        ready = lambda: self.front() == hwnd and not self.in_use() and field.CurrentHasKeyboardFocus and not field.CurrentIsPassword
+        if not self.tap_control(field, hwnd, "edit", ready) or not ready():
+            raise RuntimeError("The address bar lost focus")
+        core = auto.uiautomation._AutomationClient.instance().UIAutomationCore
+        value = field.GetCurrentPattern(10002).QueryInterface(core.IUIAutomationValuePattern)
+        value.SetValue(url)
+        self.check()
+        if not ready() or value.CurrentValue != url:
+            raise RuntimeError("Check the address bar before navigating")
+        self.press([13], lambda: ready() and value.CurrentValue == url)
+        self.note.kind = "unsure"
+        self.pause(0.15)
 
     def site_title(self, url):
         parsed, host = shield.split_address(url)
@@ -1427,10 +1505,10 @@ class PC:
                     if not match.search(tab.CurrentName or ""):
                         continue
                     self.check()
-                    if tab is not current and not self.use(tab, "tab", 1):
+                    if not self.activate_window(hwnd):
                         continue
-                    if win32gui.IsIconic(hwnd):
-                        win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
+                    if tab is not current and not self.tap_control(tab, hwnd, "tab", lambda: match.search(tab.CurrentName or "")):
+                        continue
                     self.pause(0.08)
                     address = chat_url(self.scan(hwnd).values())
                     page, domain = shield.split_address(address)
@@ -1439,19 +1517,119 @@ class PC:
                             self.reach(hwnd)
                         self.hwnd = self.note.hwnd = hwnd
                         self.note.kind = "safe"
-                        self.glide_to(hwnd)
+                        if tab is current:
+                            self.point_control(tab, hwnd)
                         return True
                     if current and current is not tab:
-                        self.use(current, "tab", 1)
+                        self.tap_control(current, hwnd, "tab")
             except (comtypes.COMError, win32gui.error, OSError):
                 continue
         return False
+
+    def activate_window(self, hwnd):
+        before = self.front()
+        if before == hwnd:
+            return True
+        if self.in_use() or not self.alive(hwnd):
+            return False
+        name = self.app_of(hwnd) or exe_of(hwnd).removesuffix(".exe")
+        tray = win32gui.FindWindow("Shell_TrayWnd", None)
+        if tray and name:
+            try:
+                root = auto.ControlFromHandle(tray)
+                buttons = [c for c, _ in auto.WalkControl(root, maxDepth=5) if c.ControlType == 50000 and
+                           re.fullmatch(re.escape(name) + r"(?: \([^)]+\))? - 1 running window", c.Name, re.I)]
+                if len(buttons) == 1 and self.tap_control(buttons[0].Element, before, check=lambda: not self.in_use()):
+                    for _ in range(12):
+                        self.pause(0.02)
+                        if self.front() == hwnd:
+                            return True
+            except (comtypes.COMError, OSError, ValueError):
+                pass
+        if self.in_use():
+            return False
+        if win32gui.IsIconic(hwnd):
+            win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
+        left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+        point = ((left + right) // 2, top + min(14, (bottom - top) // 2))
+        self.pause(self.travel(point))
+        self.show("press", point)
+        return self.reach(hwnd)
+
+    def search_result(self, hwnd, name):
+        client = auto.uiautomation._AutomationClient.instance()
+        api, core = client.IUIAutomation, client.UIAutomationCore
+        root = api.ElementFromHandle(hwnd)
+        items = root.FindAll(core.TreeScope_Descendants, api.CreatePropertyCondition(30003, 50007))
+        for i in range(items.Length):
+            item = items.GetElement(i)
+            if self.app_result(item, name):
+                return item
+
+    @staticmethod
+    def app_result(item, name):
+        identity = re.sub("[\ue000\ue001]", "", item.CurrentAutomationId or "")
+        label = flat(item.CurrentName).removeprefix("Apps Group,").strip()
+        return identity.casefold() == "pp" + name.casefold() and bool(re.match(re.escape(name) + r", (?:App|System|Desktop app)(?:,|$)", label, re.I))
+
+    def through_search(self, name, before):
+        if self.in_use() or not before or len(name) > 80 or not name.isprintable() or exe_of(before) in ("searchapp.exe", "searchhost.exe", "searchui.exe"):
+            return False
+        tray = win32gui.FindWindow("Shell_TrayWnd", None)
+        box = tray and win32gui.FindWindowEx(tray, None, "TrayDummySearchControl", None)
+        button = box and win32gui.FindWindowEx(box, None, "Button", None)
+        if not button or exe_of(tray) != "explorer.exe":
+            return False
+        left, top, right, bottom = win32gui.GetWindowRect(button)
+        point = ((left + right) // 2, (top + bottom) // 2)
+        if win32gui.WindowFromPoint(point) != button:
+            return False
+        pattern = auto.ControlFromHandle(button).GetPattern(10000)
+        if not pattern:
+            return False
+        self.pause(self.travel(point))
+        if self.front() != before or self.in_use() or win32gui.WindowFromPoint(point) != button:
+            return False
+        self.show("press", point)
+        pattern.Invoke(waitTime=0)
+        until = time.monotonic() + 0.8
+        search = None
+        try:
+            while time.monotonic() < until:
+                self.pause(0.015)
+                now = win32gui.GetForegroundWindow()
+                if now and exe_of(now) in ("searchapp.exe", "searchhost.exe", "searchui.exe"):
+                    search = now
+                    field = auto.GetFocusedControl()
+                    if field and field.AutomationId == "SearchTextBox" and field.ProcessId == owner_of(search):
+                        break
+            else:
+                return False
+            if self.in_use() or not field.HasKeyboardFocus or win32gui.GetForegroundWindow() != search:
+                return False
+            self.check()
+            self.sent_at = time.monotonic()
+            send([key_event(0, unit, flag) for unit in memoryview(name.encode("utf-16-le")).cast("H") for flag in (4, 6)])
+            deadline = time.monotonic() + 0.85
+            while time.monotonic() < deadline and win32gui.GetForegroundWindow() == search and not self.in_use():
+                self.pause(0.035)
+                result = self.search_result(search, name)
+                if result:
+                    if not self.tap_control(result, search, check=lambda: not self.in_use() and self.app_result(result, name)):
+                        return False
+                    search = None
+                    return True
+            return False
+        finally:
+            if search and not self.in_use() and win32gui.GetForegroundWindow() == search:
+                self.own_esc = time.monotonic()
+                send([key_event(27, 0, 0), key_event(27, 0, 2)])
 
     def do_open(self, action):
         name = action["text"].strip().strip("\"'")
         before = self.front()
         page = re.match(r"((?:https?://|www\.)\S+)(?:\s+in\s+(.+))?$", name, re.I)
-        existing, command = set(windows()), None
+        existing = windows()
         if page:
             url = page[1] if "://" in page[1] else "https://" + page[1]
             self.refuse(self.shield.link(url))
@@ -1461,40 +1639,41 @@ class PC:
             exe = os.path.basename(browser).lower() if browser else self.default_browser()
             if self.reuse_tab(url, exe if browser else ""):
                 return
-            command, target, name = [browser, url] if browser else None, url, ""
+            candidates = [w for w in existing if exe_of(w) == exe]
+            if not candidates:
+                self.do_open({"text": KNOWN_AS.get(exe, exe.removesuffix(".exe"))})
+                candidates = [self.hwnd]
+            hwnd = before if before in candidates else candidates[0]
+            if exe not in BROWSERS or exe_of(hwnd) != exe:
+                raise ValueError("Check the browser window before navigating")
+            self.visit(hwnd, url)
+            return
         elif re.match(r"ms-settings:[\w-]*$", name, re.I):
-            exe, target, name = "", name, ""
+            raise ValueError("Open Settings by name, then click through to the requested page")
         else:
             if not self.plan or self.plan.app != name or name not in self.apps:
                 name = self.find_app(name)
             self.refuse(self.shield.app(name))
-            exe, target = "", "shell:AppsFolder\\" + self.apps[name]
-        if command:
-            subprocess.Popen(command, close_fds=True)
-        else:
-            os.startfile(target, show_cmd=win32con.SW_SHOWNOACTIVATE if self.in_use() else win32con.SW_SHOWNORMAL)
+        same = [hwnd for hwnd in existing if self.app_of(hwnd).casefold() == commands.short_name(name).casefold()]
+        if same and not re.search(r"\b(?:new|another|separate)\b", self.shield.asked):
+            chosen = before if before in same else same[0]
+            if self.activate_window(chosen):
+                self.hwnd = self.note.hwnd = chosen
+                self.note.kind = "safe"
+                if before == chosen:
+                    self.glide_to(chosen)
+                return
+        if not self.through_search(name, before):
+            raise ValueError("No exact Search result. Inspect the taskbar or Start menu and click the installed app.")
         start = time.monotonic()
-        shared, found = self.in_use(), 0
-        while time.monotonic() < start + 8:
+        while time.monotonic() < start + 5:
             self.pause(0.05)
             now = self.front()
-            title = win32gui.GetWindowText(now)
-            quiet = self.used_at < start
-            if now and title and (now != before and (quiet or now not in existing) or (name and commands.short_name(name).lower() in title.lower()) or (exe and exe == exe_of(now))):
+            if not now or exe_of(now) in ("searchapp.exe", "searchhost.exe", "searchui.exe"):
+                continue
+            if self.app_of(now).casefold() == commands.short_name(name).casefold() or now not in existing and commands.short_name(name).casefold() in win32gui.GetWindowText(now).casefold():
                 found = now
                 break
-            fresh = [w for w in windows() if w not in existing]
-            if shared or not quiet:
-                known = [w for w in windows() if (exe and exe_of(w) == exe) or (name and commands.short_name(name).lower() in win32gui.GetWindowText(w).lower())]
-                found = next(iter(fresh or (known if time.monotonic() > start + 1.2 else [])), 0)
-                if found:
-                    break
-            elif fresh and time.monotonic() > start + 1:
-                self.raise_window(fresh[0])
-            elif exe and time.monotonic() > start + 1:
-                running = next((w for w in windows() if exe_of(w) == exe), None)
-                if running:
-                    self.raise_window(running)
         else:
             raise RuntimeError(f"{name or 'The page'} did not come to the front")
         self.hwnd = found
@@ -1502,15 +1681,7 @@ class PC:
         if found not in existing:
             self.note.fresh = True
             self.note.sure(lambda: self.shut(found, existing))
-        elif page:
-            self.note.kind = "unsure"
-        self.glide_to(found)
-        self.pause(0.35)
-        if shared or self.used_at > start:
-            if self.front() == found != before and self.alive(before):
-                self.reach(before)
-        elif self.front() not in (before, 0):
-            self.hwnd = self.front()
+        self.pause(0.08)
 
     def showing_file(self):
         return exe_of(self.front()) in OFFICE
@@ -1626,10 +1797,9 @@ class PC:
             self.guard()
             self.glide_to(match)
             return
-        if not self.reach(match):
+        if not self.activate_window(match):
             raise RuntimeError("Windows would not bring that window to the front")
         self.hwnd = match
-        self.glide_to(match)
 
     def point(self, action):
         if not self.view:
@@ -2468,14 +2638,38 @@ class PC:
             finally:
                 send([key_event(code, 0, 2) for code in reversed(codes)])
 
+    def do_autoscroll(self, action):
+        if self.only_watching or not commands.AUTO_SCROLL.search(self.shield.asked) or self.shield.tricky or re.search(r"\b(?:don.?t|never|avoid|do not|stop)\s+(?:start\s+)?(?:auto|doom|keep|scroll)", self.shield.asked, re.I):
+            raise PermissionError("Continuous scrolling needs an explicit request")
+        owner = self.guard()
+        browser = exe_of(owner) in BROWSERS
+
+        def location():
+            if browser:
+                return shield.split_address(chat_url(self.scan(owner).values()))[1]
+            return win32gui.GetWindowText(owner)
+
+        start = location()
+        if not start:
+            raise ValueError("Check the destination before starting continuous scrolling")
+        self.note.kind = "safe"
+        while self.front() == owner and not self.in_use():
+            self.check()
+            if location() != start or self.front() != owner:
+                break
+            self.do_scroll({"amount": 3, "owner": owner})
+            self.pause(5)
+
     def do_scroll(self, action):
         if action.get("id") is not None or action.get("x") is not None:
             spot = self.target(action)[0]
         else:
             left, top, right, bottom = win32gui.GetWindowRect(self.guard())
             spot = (left + right) // 2, (top + bottom) // 2
-        hwnd, _ = self.window_at(spot)
+        hwnd, top = self.window_at(spot)
         self.pause(self.travel(spot))
+        if action.get("owner") and (self.front() != action["owner"] or top != action["owner"] or self.in_use()):
+            raise Stopped("The scrolling window changed.")
         delta = int(max(-30, min(30, action["amount"])) * -120)
         with self.holding(action.get("hold")) as flags:
             win32gui.PostMessage(hwnd, 0x20A, (delta & 0xFFFF) << 16 | flags, (spot[1] & 0xFFFF) << 16 | (spot[0] & 0xFFFF))
@@ -2512,6 +2706,10 @@ class PC:
                 return
             boxes = [e for e in self.scan(hwnd).values() if e.kind == "edit" and not SEARCHES.search(e.name)]
             if len(boxes) == 1:
+                left, top, right, bottom = boxes[0].rect
+                spot = ((left + right) // 2, (top + bottom) // 2)
+                self.pause(self.travel(spot))
+                self.show("press", spot)
                 boxes[0].item.SetFocus()
                 self.await_focus(boxes[0].item)
         except comtypes.COMError:
@@ -2694,7 +2892,7 @@ class PC:
             if combo == "enter" and exe_of(hwnd) not in TERMINALS | EDITORS:
                 self.enter_and_check(hwnd)
                 return
-        self.press(codes)
+        self.press_or_click(combo, hwnd, codes)
         self.pause(0.12)
         self.follow()
         if what == "full" and not typing:
@@ -2702,6 +2900,27 @@ class PC:
             self.pause(0.6)
             if self.is_full() and not before:
                 self.turned["full"] = True
+
+    def press_or_click(self, combo, hwnd, codes):
+        if self.front() == hwnd and exe_of(hwnd) in BROWSERS and not self.in_use() and win32gui.IsWindow(hwnd):
+            labels = {"ctrl+t": r"^New tab(?: \(Ctrl\+T\))?$", "ctrl+r": r"^Reload(?: this page)?(?: \(Ctrl\+R\))?$",
+                      "alt+left": r"^Back(?: \(Alt\+Left\))?$", "alt+right": r"^Forward(?: \(Alt\+Right\))?$"}
+            if combo in labels and self.browser_button(hwnd, labels[combo]):
+                return
+            if combo == "ctrl+w":
+                client = auto.uiautomation._AutomationClient.instance()
+                api, core = client.IUIAutomation, client.UIAutomationCore
+                tabs = list(self.browser_tabs(hwnd, re.compile(r"(?!)")))
+                if len(tabs) == 1:
+                    tab = tabs[0]
+                    buttons = tab.FindAll(core.TreeScope_Descendants, api.CreatePropertyCondition(30003, 50000))
+                    for i in range(buttons.Length):
+                        button = buttons.GetElement(i)
+                        if re.fullmatch(r"Close(?: tab)?(?: \(Ctrl\+W\))?", button.CurrentName or "", re.I) and not button.CurrentIsOffscreen:
+                            if self.tap_control(button, hwnd, check=lambda: tab.GetCurrentPropertyValue(30079) and not self.in_use()):
+                                return
+                            raise RuntimeError("The selected tab changed before I could close it")
+        self.press(codes)
 
     def do_bar(self, action):
         was = store.load_settings()["place"]
@@ -2811,7 +3030,7 @@ class PC:
         title = win32gui.GetWindowText(hwnd)
         self.approve(f"Send this in {title[:60]}", box.value)
         self.typed.pop(hwnd, None)
-        by_button = button and (MAILS.search(title) or "ctrl" in button.name.lower())
+        by_button = button and (MAILS.search(title) or "ctrl" in button.name.lower() or SEND_BUTTON.fullmatch(button.name))
         if not by_button:
             if "focused" not in box.state:
                 spot = (box.rect[0] + min(80, (box.rect[2] - box.rect[0]) // 2), (box.rect[1] + box.rect[3]) // 2)

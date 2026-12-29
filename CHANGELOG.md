@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Zephyr prefers visible search results, tabs, message fields and Send buttons. It can keep scrolling a feed until stopped by voice.
+
 - Zephyr can click a visible Cancel, Skip Ad or similar button during speech and keeps replies visible while you read aloud.
 
 - Explicit browser tab closures, bookmarks, searches and routine saves skip redundant confirmations. Asking why Zephyr prompted no longer repeats the action.
