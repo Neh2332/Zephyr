@@ -30,7 +30,9 @@ struct Desk {
 
 fn desk(yes: bool) -> Desk {
     let alone = ALONE.lock().unwrap_or_else(|held| held.into_inner());
-    let _ = fs::remove_dir_all(&*store::DATA);
+    for old in fs::read_dir(&*store::DATA).into_iter().flatten().flatten().filter(|old| old.file_name() != "bin") {
+        let _ = if old.path().is_dir() { fs::remove_dir_all(old.path()) } else { fs::remove_file(old.path()) };
+    }
     let (os, asked) = (Fake::new(), Arc::new(Mutex::new(Vec::new())));
     os.open("notepad.exe", "Notes");
     let heard = asked.clone();
