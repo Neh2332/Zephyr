@@ -911,6 +911,9 @@ impl Brain {
         }
         let tools = kit::hint(request);
         aside.push(tools.clone());
+        if crate::minecraft::about(&self.pc, request) {
+            aside.push(crate::minecraft::HINT.into());
+        }
         if telling.is_empty() {
             let place = self.pc.goes_to(request);
             if !place.is_empty() {

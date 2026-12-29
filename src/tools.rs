@@ -86,6 +86,7 @@ pub fn call(pc: &mut Pc, name: &str, given: &[String]) -> Res<String> {
         "makecode" => desk::make_code(pc, one),
         "command" => workshop::command(pc, one),
         "script" => workshop::script(pc, one, two),
+        "minecraft" => crate::minecraft::play(pc, one),
         _ => wrong(format!("There is no tool called {name}")),
     }
 }

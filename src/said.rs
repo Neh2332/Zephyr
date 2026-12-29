@@ -96,6 +96,7 @@ pub static SPOKEN: LazyLock<Vec<Said>> = LazyLock::new(|| {
         (format!(r"(?:resize|shrink|scale)(?: down)? (?P<f>{pics}) (?:to|by) (?P<h>[\w %]+)"), |m| Some(format!("resize | {} | {}", m.name("f"), m.name("h")))),
         (format!(r"crop (?P<f>{pics}) (?:to|into)(?: an?)? (?P<h>square|portrait|vertical|wide|landscape|\d+ ?(?:by|x|:) ?\d+)s?"), |m| Some(format!("crop | {} | {}", m.name("f"), m.name("h")))),
         (format!(r"(?:remove|cut out|take out|delete)(?: the)? backgrounds? (?:from|of|on|in) (?P<f>{pics})"), |m| Some(format!("cutout | {}", m.name("f")))),
+        (r"(?:in|on) minecraft,? (?P<a>[^|]+)|(?P<b>[^|]+?) (?:in|on) minecraft|(?P<c>stop)(?: playing)? minecraft".into(), |m| crate::minecraft::jobs(m.first_of(&["a", "b", "c"])).map(|jobs| format!("minecraft | {jobs}"))),
         (r"run (?:the |this )?(?:command|terminal command) (?P<c>[^|]+)".into(), |m| Some(format!("command | {}", m.name("c")))),
     ];
     shapes.into_iter().map(|(shape, step)| Said { shape: Re::of(shape.replace("FILE", A_FILE), "i"), step }).collect()

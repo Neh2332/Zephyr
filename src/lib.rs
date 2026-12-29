@@ -26,6 +26,7 @@ pub mod mastermind;
 pub mod media;
 pub mod mem;
 pub mod memory;
+pub mod minecraft;
 pub mod monitors;
 pub mod office;
 pub mod os;

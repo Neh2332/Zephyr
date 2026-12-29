@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::alerts;
@@ -12,6 +12,7 @@ use crate::commands;
 use crate::frame::Frame;
 use crate::history::take_back;
 use crate::kit;
+use crate::minecraft;
 use crate::os::fake::{Fake, Thing};
 use crate::papers::Cell;
 use crate::pc::{Shared, Show};
@@ -337,4 +338,45 @@ fn every_tool_in_the_table_is_wired_up() {
     let mut desk = desk(false);
     let lost: BTreeMap<&str, String> = kit::TOOLS.iter().filter(|tool| !["crop", "resize"].contains(&tool.name)).filter_map(|tool| call(&mut desk.pc, tool.name, &["zzz".into(), "zzz".into()]).err().map(|error| (tool.name, error.to_string()))).filter(|one| one.1.contains("no tool called")).collect();
     assert!(lost.is_empty(), "{lost:?}");
+}
+
+#[test]
+fn jobs_are_sent_watched_and_stopped() {
+    let mut desk = desk(true);
+    let pc = &mut desk.pc;
+    let door = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    fs::create_dir_all(&*store::DATA).unwrap();
+    fs::write(store::at("minecraft.json"), json!({ "port": door.local_addr().unwrap().port(), "token": "t" }).to_string()).unwrap();
+    let heard: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let kept = heard.clone();
+    std::thread::spawn(move || {
+        for guest in door.incoming() {
+            let guest = guest.unwrap();
+            let mut line = String::new();
+            std::io::BufRead::read_line(&mut std::io::BufReader::new(&guest), &mut line).unwrap();
+            let got: Value = serde_json::from_str(&line).unwrap();
+            kept.lock().unwrap().push(got.clone());
+            let reply = match (got["say"].as_str(), got["job"].as_i64()) {
+                (Some("make a slide"), _) => json!({ "done": true, "ok": false, "say": "Minecraft has nothing called slide" }),
+                (Some("stop"), _) => json!({ "done": true, "ok": true, "say": "Stopped" }),
+                (Some("explore"), _) => json!({ "done": false, "ok": true, "say": "explore", "job": 9 }),
+                (Some(_), _) => json!({ "done": false, "ok": true, "say": "", "job": 1 }),
+                (_, Some(9)) => json!({ "done": false, "ok": true, "say": "exploring" }),
+                _ => json!({ "done": true, "ok": true, "say": "Got wood" }),
+            };
+            std::io::Write::write_all(&mut &guest, format!("{reply}\n").as_bytes()).unwrap();
+        }
+    });
+    assert_eq!(minecraft::play(pc, "get wood; mine stone").unwrap(), "Got wood. Got wood");
+    assert!(heard.lock().unwrap()[0]["fresh"] == true && heard.lock().unwrap()[1]["fresh"] == false);
+    assert!(minecraft::play(pc, "make a slide").is_err());
+    let shared = pc.shared.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        shared.stop.set();
+    });
+    assert!(minecraft::play(pc, "explore").unwrap_err().is_stop());
+    assert_eq!(heard.lock().unwrap().last().unwrap()["say"], "stop");
+    fs::remove_file(store::at("minecraft.json")).unwrap();
+    assert_eq!(minecraft::play(pc, "stop").unwrap(), minecraft::AWAY);
 }

@@ -32,7 +32,7 @@ const fn needing(name: &'static str, group: &'static str, most: usize, least: us
     Tool { name, group, most, least, needs: Some(Re::new(needs, "i")) }
 }
 
-pub static TOOLS: [Tool; 56] = [
+pub static TOOLS: [Tool; 57] = [
     tool("find", "files", 1, 1),
     tool("search", "files", 1, 1),
     tool("open", "files", 1, 1),
@@ -89,6 +89,7 @@ pub static TOOLS: [Tool; 56] = [
     tool("makecode", "print", 1, 1),
     tool("command", "commands", 1, 1),
     tool("script", "scripts", 2, 2),
+    tool("minecraft", "minecraft", 1, 1),
 ];
 
 pub fn bare(text: &str) -> String {
@@ -188,7 +189,7 @@ pub fn run(pc: &mut Pc, action: &Step) -> Res<String> {
     let Some(chosen) = TOOLS.iter().find(|tool| tool.name == name) else { return wrong(format!("There is no tool called {name}")) };
     let trusted = pc.shield.trusted();
     let kin = KIN.iter().find(|one| one.0 == chosen.group).map_or(&[][..], |one| one.1);
-    let asked = GROUPS.iter().any(|(group, (_, when, _))| (kin.contains(group) || *group == chosen.group) && when.found(&trusted));
+    let asked = GROUPS.iter().any(|(group, (_, when, _))| (kin.contains(group) || *group == chosen.group) && when.found(&trusted)) || name == "minecraft" && crate::minecraft::about(pc, &trusted);
     if !pc.sure && !(asked && chosen.needs.as_ref().is_none_or(|needs| needs.found(&trusted))) {
         pc.refuse(format!("You didn't ask for {name}"))?;
     }

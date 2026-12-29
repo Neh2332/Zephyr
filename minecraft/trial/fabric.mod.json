@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "zephyr_link_trial",
+  "version": "1.0.0",
+  "name": "Zephyr Link trial",
+  "environment": "client",
+  "entrypoints": { "client": ["zephyr.link.Trial"] },
+  "mixins": ["zephyr_link_trial.mixins.json"],
+  "depends": { "minecraft": "26.3", "zephyr_link": "*" }
+}
