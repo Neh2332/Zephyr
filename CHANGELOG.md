@@ -9,7 +9,17 @@
 - "Click Save" and "close Notepad" run at once without Claude when only one thing matches
 - Asking to close a window no longer asks again
 - A setting to stop asking before risky steps. What you ask for is done straight away. The guard against tricks stays on
+- Reads its answers aloud in five voices that run on your PC, starting in about a tenth of a second. Talk over it and it stops, and it never takes its own voice for yours. "Read this to me" reads the text you selected
+- Follows both sides of a voice call or game chat on your PC, and only takes what you mean for it
+- Tells requests from other talk with a small language model that ships with the app
+- Dictation: say "start dictating" and it types what you say in any app
+- Does more without Claude: any key by voice, "type ...", "again", "a bit more", "too far", and windows in halves, thirds, corners and side by side
 - Copies lyrics, articles and other long text from a page on your PC, so Claude never has to write them out
+- Copies a whole page, the words in a picture or paused video, a page's link or a whole file. It can change copied text (capitals, bullets, numbering, sorting, swapping words), save it as a file, or type it where pasting is blocked. All of it happens on your PC
+- Sets the volume to an exact level
+- The pointer and the bar move in step with the screen's refresh, so they stay smooth at 144 Hz. The pointer bends to a new target without stopping, and scrolling is smoother
+- Moving a maximized window to another monitor works the first time, and Zephyr says so if a window won't move
+- Finds people on Discord without opening a server with a similar name
 - The shortcut brings the bar forward every time, and folders in the File Explorer sidebar open when clicked
 
 - Zephyr prefers visible search results, tabs, message fields and Send buttons. It can keep scrolling a feed until stopped by voice.

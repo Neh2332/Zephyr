@@ -18,6 +18,7 @@ One Rust program with a part for each system in `src/os`. Speech, Claude, the gu
 | --- | --- | --- | --- | --- |
 | Read controls | UI Automation | Accessibility | AT-SPI | AT-SPI |
 | Click and type | Posted messages, then real input | Accessibility, then events sent to the app | XTest | GNOME extension |
+| Takes its own voice out of the microphone | Yes | Only while reading aloud | Yes | Yes |
 | Pictures | Window capture | ScreenCaptureKit | XComposite | GNOME extension |
 | Words in pictures | Windows text reader | Vision | Downloaded text models | Downloaded text models |
 | Esc twice to stop | Yes | Yes | Yes | Say "stop" or press the button |

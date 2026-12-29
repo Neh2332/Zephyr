@@ -33,7 +33,9 @@ Say “keep scrolling” with the feed in front. Zephyr scrolls every five secon
 - **Hears you properly.** Two speech models listen together, and Claude uses the context to fix a misheard word.
 - **Knows when you mean it.** It tells a request from talk with other people, on your PC and without tokens. Start with "Zephyr" when you want to be sure.
 - **Prepares while you speak.** With Live context on, Zephyr looks for matching windows and tabs during speech. With instant commands and Start while I'm talking enabled, it can also click a single visible Cancel, Skip, Dismiss, Not Now, Pause, Mute or Close Popup button before you finish speaking. The app must expose the button to Windows accessibility. Turn off Start while I'm talking to wait for the full request.
-- **Read replies aloud.** Talking pauses the reply timer. Zephyr ignores speech that matches the visible answer. Say “Zephyr” first to give a command that appears in the answer.
+- **Talks back.** Turn on **Read answers aloud**, or say "talk back to me", and Zephyr speaks its answers in one of five natural voices. The voice runs on your PC, starts in about a tenth of a second and uses no tokens. Talk over it and it stops. It takes its own voice out of the microphone, so it never answers itself.
+- **Works beside a call.** Talk to a friend on Discord or in a game and give Zephyr orders in between. It follows both sides on your PC and answers only what is meant for it.
+- **Read replies aloud yourself.** Talking pauses the reply timer. Zephyr ignores speech that matches the visible answer. Say “Zephyr” first to give a command that appears in the answer.
 - **Stays out of the way.** While you talk you see a small sound wave, never your words. The box opens when Zephyr is working or has something to say.
 - **Takes corrections.** Say "no, the other one" while it works and it changes course.
 - **Can take things back.** Say "undo what you just did", or use the History page.
@@ -73,7 +75,10 @@ If there is no zip for your system yet, [build it](CONTRIBUTING.md#set-up). Inst
 
 | | Try |
 | --- | --- |
-| **Apps and windows** | "Open Notepad" · "Move Spotify to my left monitor" |
+| **Apps and windows** | "Open Notepad" · "Move Spotify to my left monitor" · "Put Chrome and Notepad side by side" · "Set the volume to 50%" |
+| **Quick control** | "Press Ctrl+Shift+T" · "Type see you soon" · "Scroll down", then "a bit more" or "too far" |
+| **Dictation** | "Start dictating", then talk. "New line", "scratch that" and "stop dictating" work too |
+| **Its voice** | "Talk back to me" · "Use the Zoey voice" · "Read this to me" with text selected · "Say that again" · "Stop talking" |
 | **Whole tasks** | "Fill in the rest of this form" · "Star every email from Sam" |
 | **Coding agents** | "Open my coding app and ask it to fix the login bug" · "Tell me when the agent is done" (watching agents works with T3 Code) |
 | **Reminders** | "Remind me at 4 to call Sam" · "Set a 10 minute timer" · "Remind me every weekday at 9 to stretch" |
@@ -82,6 +87,7 @@ If there is no zip for your system yet, [build it](CONTRIBUTING.md#set-up). Inst
 | **Corrections** | "No, the other one" · "I meant Notepad" |
 | **Undo** | "Undo what you just did" · "What did you just do?" · "Show me your history" |
 | **Files** | "Find the invoice from March" · "Rename these photos by date" · "Put these PDFs together" |
+| **Copied text** | "Copy the text in this picture" · "Copy the link to this page" · "Make what I copied bullet points" · "Save what I copied as my notes" · "Type what I copied" |
 | **Papers** | "Compare these two contracts" · "Add up the totals in this spreadsheet" |
 | **Video and pictures** | "Cut the silence out of my newest video" · "Add captions" · "Make these pictures 1080 wide" |
 | **Email and calendar** | "Draft an email to Sam saying I'll be late" · "Put lunch with Sam on my calendar for Friday at 1" (you press Send or Save) |
@@ -180,6 +186,7 @@ Under **Voice**, pick the language you speak and list names and job words Zephyr
 | --- | --- |
 | All sound. It is turned into text and never saved | The text of what you asked |
 | Talk it skipped, kept only until Zephyr closes, and how your voice sounds as nine numbers, never the sound |  |
+| What others say while you are on a call outside call mode. The last few lines are held in memory to tell who you are answering, and are never saved |  |
 | Settings, reminders, history, and call transcripts | A list of on-screen controls, and a picture when one is needed |
 | Which apps you use and for how long. Window titles and what you type in them are never noted | Saved facts and Zephyr-Mem notes that match your request, and how you want it to behave |
 | | A masterminding session's text as you talk, with notes from earlier sessions and what it learned about how you think |
@@ -240,10 +247,13 @@ src/                  the app
   main.rs             starts it, installs it
   agent/              ties everything together
   voice.rs            microphone, end of speech, speech to text
+  speak.rs            the speaking voice
+  echo.rs             takes its own voice out of the microphone
   brain/              Claude, its one tool, and requests that run without it
   claude.rs           talks to Claude Code
   commands.rs         the instant commands
-  intent.rs tone.rs   tell requests from talk with other people
+  closely.rs          more of them: keys, dictation, window halves, "a bit more"
+  intent.rs addressee.rs tone.rs   tell requests from talk with other people
   shield.rs           the guard: decides if a step is safe to run
   flow.rs             tracks changes and prepares likely actions during speech
   pc/                 reads the screen, clicks, types, checks risky actions
@@ -263,7 +273,6 @@ src/                  the app
 minecraft/            the Minecraft mod, in Java
 linux/gnome/          the GNOME extension for Wayland
 tools/engine/         fetches the speech engine and packs releases
-tools/teach/          teaches intent.rs from public recordings and phrases.py
 ```
 
 </details>
@@ -278,7 +287,6 @@ tools/teach/          teaches intent.rs from public recordings and phrases.py
 | `cargo test` | Runs the tests. They never call Claude |
 | `cargo pack` | Makes the folder and zip in `dist`. Run `--install` from there |
 | `ROUNDS=2 cargo test --release --lib eighteen_tasks -- --ignored --nocapture` | Runs 18 simulated tasks twice and prints times and tokens. Counts toward your Claude plan |
-| `uv run --with scikit-learn python tools/teach/teach_intent.py <folder>` | Downloads the public data into the folder and teaches `intent.rs` again. Never uses Claude |
 
 The installed app looks for a new release every half hour without using Claude. When there is one, press **Update** in settings or the tray menu, or say "update yourself". If the new version doesn't start, the old one comes back.
 
@@ -287,7 +295,8 @@ The installed app looks for a new release every half hour without using Claude. 
 ## Limits
 
 - Zephyr is new and has only been tested on one Windows PC and in Linux containers. The Mac version has never run on a real Mac.
-- While listening is on, Zephyr skips about 6 in 10 things said to other people before they reach Claude. Claude checks the rest, which uses tokens. A request is skipped about 1 time in 100. Say it again, start with "Zephyr", or press **That was for me** under Settings, History.
+- While listening is on, Zephyr decides on your PC whether you mean it. In tests on recorded talk it skipped about 8 in 10 things said to other people when no call was on, and 96 in 100 things said to a friend during a call. Claude checks unclear ones, which uses tokens. It misses about 1 request in 20 off a call and 1 in 14 on one when you don't say its name. Say it again, start with "Zephyr", or press **That was for me** under Settings, History.
+- Your friend on a call still hears what you say to Zephyr unless you mute yourself in the call. With loud speakers instead of a headset, Zephyr can mishear you while it is talking.
 - Sent messages and saved files can't be taken back. After a restart, undo needs Claude to work out the steps.
 - Risky actions are recognized by name, so an icon with no label can get past the check.
 - In languages other than English, instant commands are off and everything said while listening is on goes to Claude, so it costs more. The guard reads requests best in English and can block more than it should.
@@ -311,7 +320,9 @@ Bug reports and changes are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and 
 
 Video and sound work uses [FFmpeg](https://ffmpeg.org/), which Zephyr downloads from [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg) the first time it's needed. That FFmpeg build is under the GPL and runs as its own program. It is not in this repository or in the releases.
 
-Speech runs on [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp). The Minecraft pack downloads [Baritone](https://github.com/cabaletta/baritone), which is under the LGPL-3.0.
+Speech runs on [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp). Its speaking voice is [Phonon](https://huggingface.co/gradium/phonon-31m-en) (Apache-2.0), run by [ptts](https://crates.io/crates/ptts). Echo is removed by [Sonora](https://crates.io/crates/sonora) (BSD-3-Clause). The Minecraft pack downloads [Baritone](https://github.com/cabaletta/baritone), which is under the LGPL-3.0.
+
+The small model that tells requests from other talk started as [BERT](https://huggingface.co/google/bert_uncased_L-4_H-256_A-4) by Google (Apache-2.0).
 
 Speech is understood by these models. Zephyr downloads them from [Hugging Face](https://huggingface.co/handy-computer) on first start, and each keeps its own license:
 
