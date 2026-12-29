@@ -292,6 +292,7 @@ The installed app looks for a new release every half hour without using Claude. 
 - App scripts for Photoshop, Illustrator, AutoCAD and Blender, printing and scanning have only been tested with stand-ins, not the real apps and machines.
 - A routine learned by watching needs the same buttons to be there. It stops and says so when one is missing.
 - Some apps and most games ignore its clicks. [Minecraft](#minecraft) works through a mod. Windows running as administrator are out of reach.
+- On Linux with GNOME and Wayland, pressing Esc twice does not stop a task. Say "stop" instead. On other Wayland desktops Zephyr only controls apps that run through XWayland. See [what works where](docs/platforms.md).
 - Windows has one keyboard focus. When Zephyr has to type, it waits for a gap and holds your keys for a moment.
 - Password manager apps are blacked out in screenshots. Browser extension popups are not.
 - While listening is on, it plays a tone too low to hear so wireless headsets stay awake.
