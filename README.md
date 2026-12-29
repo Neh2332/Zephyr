@@ -37,6 +37,7 @@ Say “keep scrolling” with the feed in front. Zephyr scrolls every five secon
 - **Stays out of the way.** While you talk you see a small sound wave, never your words. The box opens when Zephyr is working or has something to say.
 - **Takes corrections.** Say "no, the other one" while it works and it changes course.
 - **Can take things back.** Say "undo what you just did", or use the History page.
+- **Copies any text you point it at.** "Copy the lyrics of this song into Notepad" copies them on your PC, however long they are. Claude only says where the text starts and ends.
 - **Guards against tricks.** Pages can hide orders for an AI. A guard on your PC checks every step against what you asked and blocks many of these tricks, but not all. See [the guard](#the-guard).
 - **Asks before it matters.** Deleting and buying need approval. Turn off **Ask before risky steps** in Settings, General if you want it to do what you say without asking again. You can opt into Direct sends for individual chat messages and Instagram Reels.
 - **Routine actions run directly.** Ask Zephyr to close browser tabs, bookmark a page, search or save a document without approving every shortcut. Careful mode keeps the confirmation prompts. A website or app may still ask about unsaved work.

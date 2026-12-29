@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
 use crate::eyes;
-use crate::fault::Res;
+use crate::fault::{Res, refused, wrong};
+use crate::history::Kind;
 use crate::files;
 use crate::frame::Frame;
 use crate::marks::{Element, Pair, Spot, beside, dot, echoed, inside, listing, meet, middle_of, ranges};
@@ -12,7 +13,7 @@ use crate::os::{Cell, Raw, Role, Window};
 use crate::py::{cut, squish};
 use crate::rx;
 use crate::shield;
-use crate::steps::{parse_spot, useful_words};
+use crate::steps::{Step, parse_spot, useful_words};
 
 use super::*;
 
@@ -157,13 +158,10 @@ impl Pc {
         }
         self.place(window, true);
         let mut lines: Vec<String> = Vec::new();
-        for words in self.os.names(window, true).unwrap_or_default() {
+        for words in self.words_whole() {
             if !lines.iter().rev().take(3).any(|line| *line == words) {
                 lines.push(words);
             }
-        }
-        if lines.is_empty() {
-            lines = self.scan().into_iter().map(|one| one.1).filter(|one| matches!(one.kind, "document" | "edit") && !one.value.is_empty()).map(|one| one.value).collect();
         }
         let text = shield::clean(&lines.join("\n"));
         let place = self.place(window, false);
@@ -172,6 +170,41 @@ impl Pc {
         let more = if count > most { format!("\n{} more characters not shown. Use find to search them.", count - most) } else { String::new() };
         let shown = if text.is_empty() { "None that can be read. Ask for a shot." } else { cut(&text, most) };
         Ok(Reply::text(format!("{}\nText of the window:\n{shown}{more}", self.headline())))
+    }
+
+    fn words_whole(&mut self) -> Vec<String> {
+        let words = self.words_on_page();
+        if !words.is_empty() {
+            return words;
+        }
+        self.scan().into_iter().map(|one| one.1).filter(|one| matches!(one.kind, "document" | "edit") && !one.value.is_empty()).map(|one| one.value).collect()
+    }
+
+    pub fn do_copy(&mut self, action: &Step) -> Res<()> {
+        let window = self.guard()?;
+        if self.locked() {
+            return refused(HIDDEN);
+        }
+        let place = self.place(window, true);
+        let flat = |text: &str| squish(text).to_lowercase();
+        let (first, last) = (flat(action["first"].as_str().unwrap_or("")), flat(action["last"].as_str().unwrap_or("")));
+        let whole = self.words_whole().join("\n");
+        let lines: Vec<&str> = whole.lines().collect();
+        let Some(from) = lines.iter().position(|line| flat(line).contains(&first)) else {
+            return wrong(format!("\"{}\" isn't in this window. Use read to see its words", cut(&first, 60)));
+        };
+        let Some(upto) = lines.iter().rposition(|line| flat(line).contains(&last)).filter(|upto| *upto >= from) else {
+            return wrong(format!("\"{}\" doesn't come after that. Use read to see its words", cut(&last, 60)));
+        };
+        let text = lines[from..=upto].join("\n");
+        self.shield.saw(&place, &shield::clean(&text));
+        if !self.os.set_clipboard(&text) {
+            return wrong("The clipboard is busy");
+        }
+        self.shield.copied = Some((place, "copy".into()));
+        self.note_kind(Kind::Safe);
+        self.remarks.push(format!("Copied {} lines. key ctrl+v pastes them.", upto - from + 1));
+        Ok(())
     }
 
     pub fn words_on_page(&mut self) -> Vec<String> {

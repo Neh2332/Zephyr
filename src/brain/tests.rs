@@ -2,6 +2,7 @@ use std::sync::mpsc::channel;
 
 use super::*;
 use crate::flow::{Hands, Work};
+use crate::os::System;
 use crate::os::fake::{Fake, Thing};
 use crate::pc::Shared;
 
@@ -152,4 +153,25 @@ fn an_open_app_is_closed_at_once() {
     }));
     assert_eq!(brain.instant("close notepad").unwrap(), "Closed Notepad");
     assert!(!os.panes.lock().unwrap().iter().any(|pane| pane.id == notes));
+}
+
+#[test]
+#[ignore = "talks to the real Claude"]
+fn the_real_claude_copies_lyrics_into_notepad() {
+    let (mut brain, os, _) = mind("notepad.exe", "Notes");
+    *brain.link.way.lock().unwrap() = "plan".into();
+    brain.use_instant = false;
+    let notes = brain.pc.front();
+    os.put(notes, Thing { kind: "edit", name: "Text editor".into(), rect: (10, 10, 900, 700), focused: true, ..Default::default() });
+    let song = os.open("vivaldi.exe", "Paper Lanterns Lyrics - Vivaldi");
+    let lines = ["Search lyrics", "Paper Lanterns", "Lyrics", "I left a lantern on the river wall", "It carried every word I meant to say", "Oh, the water knows", "Oh, the water knows", "And the morning took my little light away", "You May Also Like", "Privacy Policy"];
+    for (at, line) in lines.iter().enumerate() {
+        os.put(song, Thing { kind: "text", name: line.to_string(), rect: (10, 10 + at as i32 * 40, 600, 40 + at as i32 * 40), ..Default::default() });
+    }
+    let request = "copy and paste the lyrics of this song into notepad";
+    let said = brain.run(request, "", &job(request)).unwrap();
+    println!("{said} {:?}", brain.calls);
+    assert_eq!(os.clipboard().trim(), lines[3..8].join("\n"));
+    assert!(os.told().iter().any(|did| matches!(did, crate::os::fake::Did::Keys(keys) if keys.contains(&crate::os::Key::Down(17)))), "{:?}", os.told());
+    brain.close();
 }

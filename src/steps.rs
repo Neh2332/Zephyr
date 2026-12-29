@@ -195,6 +195,12 @@ pub fn parse_step(line: &str, now: chrono::NaiveDateTime) -> Res<Step> {
         "open" | "focus" | "key" | "typealong" | "remember" | "forget" if !rest.is_empty() => step(&verb, json!({ "text": rest })),
         "send" | "autoscroll" if rest.is_empty() => step(&verb, json!({})),
         "read" => step("read", json!({})),
+        "copy" => {
+            let Some((first, last)) = rx!(r"(.+?)\s*(?:\.{3}|\u{2026})\s*(.+)").full(rest).map(|found| (found.at(1).to_string(), found.at(2).to_string())) else {
+                return wrong("Write it like: copy FIRST WORDS ... LAST WORDS");
+            };
+            step("copy", json!({ "first": first, "last": last }))
+        }
         "find" | "shot" => step(&verb, json!({ "text": rest })),
         "click" if !words.is_empty() => {
             let extra = |name: &str| words[1..].iter().any(|word| word.eq_ignore_ascii_case(name));

@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use super::*;
 use crate::os::fake::{Did, Fake, Thing};
-use crate::os::{Act, Key};
+use crate::os::{Act, Key, System};
 
 struct Room {
     os: Arc<Fake>,
@@ -216,4 +216,20 @@ fn with_asking_off_a_risky_step_just_happens_unless_a_page_gave_orders() {
         let done = room.pc.carry_out(&step("click 1"));
         assert_eq!((done.is_ok(), room.asked.lock().unwrap().is_empty()), (free, free), "{words}");
     }
+}
+
+#[test]
+fn text_is_copied_from_a_page_without_claude_writing_it() {
+    let (mut room, window) = room("vivaldi.exe", "Song", "copy the lyrics into notepad");
+    for (at, line) in ["Menu", "First line here", "La la la", "La la la", "The very last line", "Privacy"].into_iter().enumerate() {
+        room.os.put(window, thing("text", line, (10, 10 + 40 * at as i32, 400, 40 + 40 * at as i32)));
+    }
+    room.pc.carry_out(&step("copy first line ... very last line")).unwrap();
+    assert_eq!(room.os.clipboard(), "First line here\nLa la la\nLa la la\nThe very last line");
+    assert!(room.pc.carry_out(&step("copy nothing like it ... last line")).is_err());
+    let notes = room.os.open("notepad.exe", "Notes");
+    room.os.put(notes, Thing { focused: true, ..thing("edit", "Text editor", (10, 10, 900, 700)) });
+    room.pc.do_focus("Notes").unwrap();
+    room.pc.do_key("ctrl+v").unwrap();
+    assert!(parse_step("copy everything", alerts::now()).is_err());
 }
