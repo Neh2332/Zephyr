@@ -1,6 +1,6 @@
 # Playing Minecraft
 
-Minecraft ignores the clicks and keys that work in other apps, so Zephyr plays through a small mod inside the game. [Baritone](https://github.com/cabaletta/baritone) finds the way and digs. The mod crafts, smelts, fights, eats and sleeps, and turns the camera smoothly. The game keeps running while another window is in front.
+Zephyr can play any Minecraft from the screen with the keyboard and mouse. That is slow and can fail on long jobs, so there is also an optional small mod inside the game that does them quickly. [Baritone](https://github.com/cabaletta/baritone) finds the way and digs. The mod crafts, smelts, fights, eats and sleeps, and turns the camera smoothly. The game keeps running while another window is in front.
 
 ## Set up
 

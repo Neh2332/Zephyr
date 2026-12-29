@@ -98,6 +98,7 @@ If there is no zip for your system yet, [build it](CONTRIBUTING.md#set-up). Inst
 | **Print, scan and codes** | "Print the quote" · "Read this QR code" |
 | **Commands and app scripts** | "Run the command git status" · "Use a script to export every layer in Photoshop" (you see and approve each one) |
 | **Drawing** | "Draw me a 3D chessboard in Paint" |
+| **Goals in games** | "Make a crafting table" · "Turn the game music down to 20%" · "Walk forward for 3 seconds" |
 | **Reaction games** | "Do the reaction test" · "Click as soon as it turns green" · "Press space whenever something pops up" · "Do the aim trainer" · "Do the sequence memory test" · "Do the verbal memory test" · "Click the numbers in order" · "Remember each number and type it back" |
 | **Puzzles** | "Solve this sudoku" · "Draw a perfect circle" · "Get through the maze" · "Do the word search" · "Keep clicking it 200 times" |
 
@@ -116,7 +117,7 @@ If there is no zip for your system yet, [build it](CONTRIBUTING.md#set-up). Inst
 
 Zephyr can play Minecraft Java 26.3 for you in worlds you host. Say "get an iron pickaxe", "kill 3 zombies" or "sleep", and watch it happen. Common jobs run without Claude.
 
-It needs a small mod, which comes as a pack for Prism Launcher or the Modrinth App. Most servers ban automated play, so it is off there. See [Playing Minecraft](docs/minecraft.md).
+It can play from the screen alone with no mod, which is slower and less sure. For the jobs above it uses a small mod, which comes as a pack for Prism Launcher or the Modrinth App. Most servers ban automated play, so it is off there. See [Playing Minecraft](docs/minecraft.md).
 
 ## Calls
 
@@ -302,7 +303,7 @@ The installed app looks for a new release every half hour without using Claude. 
 - In languages other than English, instant commands are off and everything said while listening is on goes to Claude, so it costs more. The guard reads requests best in English and can block more than it should.
 - App scripts for Photoshop, Illustrator, AutoCAD and Blender, printing and scanning have only been tested with stand-ins, not the real apps and machines.
 - A routine learned by watching needs the same buttons to be there. It stops and says so when one is missing.
-- Some apps and most games ignore its clicks. [Minecraft](#minecraft) works through a mod. Windows running as administrator are out of reach.
+- It plays games by looking at the screen, and each new decision takes a few seconds, so fast fights and long goals often fail. Long goals also use more tokens. Some apps ignore its clicks. Windows running as administrator are out of reach.
 - On Linux with GNOME and Wayland, pressing Esc twice does not stop a task. Say "stop" instead. On other Wayland desktops Zephyr only controls apps that run through XWayland. See [what works where](docs/platforms.md).
 - Windows has one keyboard focus. When Zephyr has to type, it waits for a gap and holds your keys for a moment.
 - Password manager apps are blacked out in screenshots. Browser extension popups are not.

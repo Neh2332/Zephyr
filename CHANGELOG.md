@@ -6,6 +6,12 @@
 - Copies from before version 2 can't update themselves to it. Install it once from the release
 - Works on Linux, with X11 and with GNOME on Wayland. A Mac version is there as an untested beta
 - Plays Minecraft Java 26.3 in worlds you host, through a small mod
+- Watches what moves. It can film a few seconds of any window and tell you what happened, follow a moving thing with the mouse or keys, and draw a picture line by line
+- Works out its own route to a goal. Ask for the end result and it finds the steps, does them and keeps going until it is done or stuck
+- Plays games from the screen with real held keys, held clicks and camera turns, with no mod
+- Changes Minecraft's music and other sound sliders without Claude
+- Thinks harder on puzzles and hard questions, and stays quick on the rest
+- "Send it" always sends the draft that is waiting, however you put it, and works with buttons called Steer or Queue
 - "Click Save" and "close Notepad" run at once without Claude when only one thing matches
 - Asking to close a window no longer asks again
 - A setting to stop asking before risky steps. What you ask for is done straight away. The guard against tricks stays on
